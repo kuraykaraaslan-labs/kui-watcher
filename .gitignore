@@ -11,3 +11,6 @@ next-env.d.ts
 
 # Socket of the fetcher in development
 run/
+
+# The program for another place
+/dist/

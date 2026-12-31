@@ -9,8 +9,8 @@ export type WatchKind = z.infer<typeof WatchKindEnum>;
 /** What others publish: it is read or not, but never "down", and what is new goes into the inbox. */
 export const isPublished = (kind: string): boolean => kind === 'PAGE' || (SourceKindEnum.options as string[]).includes(kind);
 
-/** SUSPECT: it failed, and is being asked again before anything is said. */
-export const WatchStateEnum = z.enum(['NEW', 'UP', 'SLOW', 'SUSPECT', 'DOWN']);
+/** SUSPECT: it failed, and is being asked again before anything is said. ONE_PLACE: it fails here, but works from another place. */
+export const WatchStateEnum = z.enum(['NEW', 'UP', 'SLOW', 'SUSPECT', 'ONE_PLACE', 'DOWN']);
 export type WatchState = z.infer<typeof WatchStateEnum>;
 
 export const CheckResultEnum = z.enum(['OK', 'SLOW', 'FAILED', 'NOT_MEASURED']);

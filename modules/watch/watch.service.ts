@@ -134,6 +134,7 @@ export default class WatchService {
     return { verdict: judge(answer, settings), answer };
   }
 
+  /** With the headers in the clear: only for who makes the check. */
   static order(watch: Watch): FetchOrder {
     return orderOf(watch.url, watch.settings, openHeaders(watch));
   }

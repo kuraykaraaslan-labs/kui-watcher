@@ -9,7 +9,7 @@ import type { WatchListRow } from '../watch.types';
 import { shownState, stateRank, WatchStateBadge } from './WatchStateBadge';
 
 const REFRESH_MS = 15_000;
-const TROUBLE = ['DOWN', 'BLOCKED', 'BROKEN', 'SUSPECT', 'SLOW', 'NOT_MEASURED'];
+const TROUBLE = ['DOWN', 'BLOCKED', 'BROKEN', 'ONE_PLACE', 'SUSPECT', 'SLOW', 'NOT_MEASURED'];
 
 /** How many are well, and by name those that are not. */
 export function WatchSummary() {
@@ -25,7 +25,7 @@ export function WatchSummary() {
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Up" value={count('UP', 'READ')} />
         <StatCard label="Down" value={count('DOWN')} />
-        <StatCard label="Slow or unclear" value={count('SUSPECT', 'SLOW', 'NOT_MEASURED', 'BLOCKED', 'BROKEN')} />
+        <StatCard label="Slow or unclear" value={count('ONE_PLACE', 'SUSPECT', 'SLOW', 'NOT_MEASURED', 'BLOCKED', 'BROKEN')} />
         <StatCard label="Paused or new" value={count('PAUSED', 'NEW')} />
       </div>
       <Card title={trouble.length > 0 ? 'Needs a look' : 'Everything that was checked is up'}>

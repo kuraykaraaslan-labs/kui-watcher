@@ -13,6 +13,7 @@ import { FETCH_SECONDS, type FetchAnswer } from '@/modules/fetcher/fetcher.types
 import { endOf, type Ends } from '@/modules/fact/fact.decide';
 import { digestFact, tellEnding, type FactLook } from '@/modules/fact/fact.keeper';
 import IncidentService from '@/modules/incident/incident.service';
+import PlaceService from '@/modules/place/place.service';
 import type { SourceKind } from '@/modules/source/source.types';
 import { digestSource, lookAt, MAPS_MS } from '@/modules/source/source.keeper';
 import { Watch } from './entities/Watch';
@@ -145,7 +146,8 @@ export class WatchKeeper {
     const now = new Date();
     const isPage = isPublished(watch.watchKind);
     const regular = look?.nextAt ?? nextRegular(watch, watchId, watch.plannedAt, now);
-    const next = verdict && advance({ state: watch.watchState, streak: watch.streak }, verdict.result, againOf(watch.watchKind));
+    const advanced = verdict && advance({ state: watch.watchState, streak: watch.streak }, verdict.result, againOf(watch.watchKind));
+    const next = advanced && verdict.result === 'FAILED' ? await PlaceService.confirm(watch, advanced, startedAt, now) : advanced;
     // To confirm a change, to look at a failure again, or not before the other side wants to be asked.
     const soon = Math.min(next?.againSeconds ?? Infinity, outcome?.againSeconds ?? look?.againSeconds ?? Infinity);
     const planned = soon === Infinity ? regular : new Date(now.getTime() + soon * 1000);
@@ -175,13 +177,14 @@ export class WatchKeeper {
         if (next.state === 'DOWN') await IncidentService.wentDown(manager, watch, { since: watch.watchState === 'SUSPECT' ? watch.stateSince : startedAt, reason: verdict.reason, detail: verdict.detail }, now);
         if (watch.watchState === 'DOWN') await IncidentService.cameBack(manager, watchId, now);
         if (next.state === 'SLOW') await IncidentService.gotSlow(manager, watch, verdict.detail, now);
+        if (next.state === 'ONE_PLACE') await PlaceService.tellOnlyHere(manager, watch, verdict.detail, now);
         if (next.state === 'SUSPECT') await this.askNeighbours(manager, watch, address ?? watch.serverAddress, now);
       }
       const base = { watchId, startedAt, plannedAt };
       if (startedAt.getTime() - plannedAt.getTime() > LATE_MS && whyNot.reason !== 'WATCHER_AWAY') {
         await manager.insert(Check, { ...base, startedAt: new Date(startedAt.getTime() - 1), checkId: randomUUID(), checkResult: 'NOT_MEASURED', reason: 'WATCHER_AWAY', detail: WATCHER_AWAY_DETAIL });
       }
-      const isFirstFailure = verdict?.result === 'FAILED' && !['SUSPECT', 'DOWN'].includes(watch.watchState);
+      const isFirstFailure = verdict?.result === 'FAILED' && !['SUSPECT', 'ONE_PLACE', 'DOWN'].includes(watch.watchState);
       await manager.insert(Check, {
         ...base, checkId: randomUUID(), checkResult: verdict?.result ?? 'NOT_MEASURED', reason: verdict ? verdict.reason : whyNot.reason, detail: verdict ? verdict.detail : whyNot.detail,
         nameMs: answer?.steps.name ?? null, connectMs: answer?.steps.connect ?? null, tlsMs: answer?.steps.tls ?? null, firstByteMs: answer?.steps.firstByte ?? null, totalMs: ms,

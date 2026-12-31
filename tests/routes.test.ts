@@ -8,6 +8,9 @@ const OPEN = ['app/api/auth/logout/route.ts', 'app/api/auth/refresh/route.ts',
 // A job calls these without a session: the address itself is the secret.
 const CALLS = ['app/api/beat/[secret]/route.ts', 'app/api/beat/[secret]/[event]/route.ts'];
 
+// The program at another place shows its token instead of a session.
+const PLACES = ['app/api/places/work/route.ts', 'app/api/places/results/route.ts'];
+
 it('every route except the health check asks for a rate limit and, unless listed here, for a session', () => {
   const routes = globSync('app/api/**/route.ts').filter((file) => file !== 'app/api/health/route.ts');
   expect(routes.length).toBeGreaterThanOrEqual(9);
@@ -18,7 +21,8 @@ it('every route except the health check asks for a rate limit and, unless listed
     const handlers = source.match(/export async function (GET|POST|PUT|PATCH|DELETE)\b/g)?.length ?? 0;
     expect(handlers, file).toBeGreaterThan(0);
     expect(source.match(/await rateLimit\(/g)?.length, file).toBe(handlers);
-    if (!OPEN.includes(file)) expect(source.match(/authenticate(User|Admin)ByRequest\(/g)?.length, file).toBe(handlers);
+    if (PLACES.includes(file)) expect(source.match(/PlaceService\.byRequest\(/g), file).toHaveLength(handlers);
+    else if (!OPEN.includes(file)) expect(source.match(/authenticate(User|Admin)ByRequest\(/g)?.length, file).toBe(handlers);
   }
 });
 

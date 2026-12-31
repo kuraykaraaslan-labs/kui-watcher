@@ -47,6 +47,8 @@ export type Standing = {
 /** `againSeconds`: look again so soon, instead of at the regular time. */
 export function advance({ state, streak }: Standing, result: Verdict['result'], again: readonly number[] = AGAIN_SECONDS): Standing & { againSeconds: number | null } {
   if (result === 'FAILED') {
+    // From one place only, a new failure is a question to the other one again: see PlaceService.confirm.
+    if (state === 'ONE_PLACE') return { state: 'DOWN', streak: 0, againSeconds: null };
     if (state === 'DOWN') return { state, streak: 0, againSeconds: null };
     const failures = state === 'SUSPECT' ? streak + 1 : 1;
     const againSeconds = again[failures - 1] ?? null;

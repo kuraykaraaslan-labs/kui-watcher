@@ -9,6 +9,7 @@ const LOOKS: Record<Shown, { text: string; variant: 'neutral' | 'success' | 'war
   UP: { text: 'Up', variant: 'success' },
   SLOW: { text: 'Slow', variant: 'warning' },
   SUSPECT: { text: 'Looking again', variant: 'warning' },
+  ONE_PLACE: { text: 'Down from one place', variant: 'warning' },
   DOWN: { text: 'Down', variant: 'error' },
   READ: { text: 'Watched', variant: 'success' },
   BLOCKED: { text: 'Blocked', variant: 'error' },
@@ -28,7 +29,7 @@ export function shownState({ watchKind, watchState, isPaused, isMeasured, lastRe
 }
 export const stateText = (watch: Standing): string => LOOKS[shownState(watch)].text;
 /** The worst first. */
-export const stateRank = (watch: Standing): number => ['DOWN', 'BLOCKED', 'BROKEN', 'SUSPECT', 'SLOW', 'NOT_MEASURED', 'NEW', 'UP', 'READ', 'PAUSED'].indexOf(shownState(watch));
+export const stateRank = (watch: Standing): number => ['DOWN', 'BLOCKED', 'BROKEN', 'ONE_PLACE', 'SUSPECT', 'SLOW', 'NOT_MEASURED', 'NEW', 'UP', 'READ', 'PAUSED'].indexOf(shownState(watch));
 
 export function WatchStateBadge({ watch }: { watch: Standing }) {
   const { text, variant } = LOOKS[shownState(watch)];

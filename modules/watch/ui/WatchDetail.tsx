@@ -12,6 +12,7 @@ import { Time } from '@/modules/common/ui/Time';
 import { FACT_NAMES } from '@/modules/fact/fact.types';
 import { BeatCard } from '@/modules/fact/ui/BeatCard';
 import { SiteDialog } from '@/modules/site/ui/SiteDialog';
+import { PlacesTable } from '@/modules/place/ui/PlacesTable';
 import { RecentChanges } from '@/modules/page/ui/RecentChanges';
 import { SOURCE_NAMES } from '@/modules/source/source.types';
 import { ValueChart } from '@/modules/source/ui/ValueChart';
@@ -92,6 +93,7 @@ export function WatchDetail({ watchId }: { watchId: string }) {
       </div>
       {error && <AlertBanner variant="warning" message={error} />}
       {failure && <AlertBanner variant="error" message={failure} />}
+      {watch.watchState === 'ONE_PLACE' && !isPaused && <AlertBanner variant="warning" title="Down from one place only" message="It fails here, but from another place it works. Perhaps the site blocks the watcher. Nobody is woken for this." />}
       {watch.lastReason && !isPaused && <AlertBanner variant={watch.watchState === 'DOWN' ? 'error' : 'warning'} title={REASONS[watch.lastReason]} message={watch.lastDetail ?? ''} />}
       <Card title="At a glance">
         <DescriptionList columns={2} layout="stacked" items={[
@@ -113,6 +115,7 @@ export function WatchDetail({ watchId }: { watchId: string }) {
           <LineChart series={[{ id: 'ms', name: 'All steps', data: points }]} xAxis="time" smooth={false} showLegend={false} yMin={0} yFormat={(value) => `${Math.round(value)} ms`} height={200} ariaLabel="Response time of the last checks" />
         </Card>
       )}
+      {['HTTP', 'TCP', 'CERTIFICATE', 'DNS'].includes(watch.watchKind) && <PlacesTable watchId={watchId} />}
       <Card title="Checks" subtitle="Kept for 14 days">
         <DataTable<CheckRow>
           mode="server" columns={COLUMNS} searchable={false} pageSize={25} caption="Checks" emptyMessage="Not checked yet" rowId={(row) => row.checkId} reloadKey={watch.lastCheckAt}

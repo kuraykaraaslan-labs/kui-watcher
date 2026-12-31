@@ -86,7 +86,7 @@ kui-deployer. No Redis: a few hundred watches are a small table with an index, a
 ```
 
 - **Before "down" is said:** is our own network there? Two unrelated references are asked. If they fail as well, the
-  result is "not measured" and no alert is sent. From phase 9 a second place has to agree.
+  result is "not measured" and no alert is sent. Then a second place is asked, if there is one: a site that works from there is "down from one place", without an incident.
 - **Slow** is its own state with a limit per watch, judged over several checks and not by one.
 - **Uptime** is time in state, not the share of good checks: `up / (up + down)`. Time not measured and planned
   maintenance are left out, and shown.
