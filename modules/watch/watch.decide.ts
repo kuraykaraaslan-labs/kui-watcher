@@ -31,6 +31,10 @@ export function judge(answer: FetchAnswer, settings: HttpSettings): Verdict {
 export const AGAIN_SECONDS = [10, 10];
 /** A page of others may be away for a while without anybody having to know. */
 export const PAGE_AGAIN_SECONDS = [300, 1_800];
+/** A certificate or a record does not change from second to second. */
+export const FACT_AGAIN_SECONDS = [60, 300];
+/** What a job says about itself is certain at once. */
+export const AT_ONCE: number[] = [];
 /** So many in a row make a watch slow, or quick again. One slow answer says nothing. */
 const SLOW_IN_A_ROW = 3;
 
@@ -49,7 +53,7 @@ export function advance({ state, streak }: Standing, result: Verdict['result'], 
     return againSeconds === null ? { state: 'DOWN', streak: 0, againSeconds } : { state: 'SUSPECT', streak: failures, againSeconds };
   }
   // Two successes are asked for, because a service that is starting often answers once and fails again.
-  if (state === 'DOWN' && streak === 0) return { state, streak: 1, againSeconds: again[0]! };
+  if (state === 'DOWN' && streak === 0 && again.length > 0) return { state, streak: 1, againSeconds: again[0]! };
   const isSlow = result === 'SLOW';
   if (state === 'SLOW') {
     const quick = isSlow ? 0 : streak + 1;

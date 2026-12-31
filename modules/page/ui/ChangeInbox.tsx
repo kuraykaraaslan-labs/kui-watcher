@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { axiosInstance, errorMessage } from '@/libs/axios';
 import { useApi } from '@/libs/axios/use-api';
 import { Time } from '@/modules/common/ui/Time';
-import type { WatchListRow } from '@/modules/watch/watch.types';
+import { isPublished, type WatchListRow } from '@/modules/watch/watch.types';
 import type { PageChangeRow } from '../page.types';
 
 type Shown = 'UNREAD' | 'ALL' | 'KEPT';
@@ -43,7 +43,7 @@ export function ChangeInbox() {
   const [version, setVersion] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const { data: watches } = useApi<{ items: WatchListRow[] }>('/watches');
-  const pages = (watches?.items ?? []).filter(({ watchKind }) => watchKind !== 'HTTP');
+  const pages = (watches?.items ?? []).filter(({ watchKind }) => isPublished(watchKind) || watchKind === 'DNS');
   const sites = [...new Map(pages.map(({ site }) => [site.siteId, site.name])).entries()].map(([value, label]) => ({ value, label }));
   const act = (work: () => Promise<unknown>): void => { setFailure(null); work().then(() => setVersion((value) => value + 1), (problem: unknown) => setFailure(errorMessage(problem))); };
   const mark = (changeId: string, marks: object): void => act(() => axiosInstance.patch(`/changes/${changeId}`, marks));

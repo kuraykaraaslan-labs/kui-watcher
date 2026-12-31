@@ -1,4 +1,5 @@
 import { Check as Constraint, Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import type { FactMemory, FactSettings } from '@/modules/fact/fact.types';
 import { Site } from '@/modules/site/entities/Site';
 import type { PageMemory, PageSettings } from '@/modules/page/page.types';
 import type { SourceSettings } from '@/modules/source/source.types';
@@ -45,6 +46,28 @@ export class Watch {
 
   @Column({ type: 'jsonb', nullable: true })
   pageMemory: PageMemory | null;
+
+  /** Only of the facts: CERTIFICATE, DOMAIN, DNS, TCP, HEARTBEAT. */
+  @Column({ type: 'jsonb', nullable: true })
+  fact: FactSettings | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  factMemory: FactMemory | null;
+
+  /** A job is found by this when it calls; the address itself is encrypted beside it. */
+  @Index({ unique: true })
+  @Column({ type: 'varchar', nullable: true })
+  beatHash: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  beatSecret: string | null;
+
+  /** When the certificate or the registration ends, and the last warning that was given for it, in days. */
+  @Column({ type: 'timestamptz', nullable: true })
+  endsAt: Date | null;
+
+  @Column({ type: 'int', nullable: true })
+  warnedDays: number | null;
 
   /** Names of the headers, to show; the values are encrypted in `headers`. */
   @Column({ type: 'varchar', array: true, default: () => `'{}'` })

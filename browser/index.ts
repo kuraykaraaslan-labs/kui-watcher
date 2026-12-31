@@ -4,7 +4,7 @@ import { logger } from '@/libs/logger';
 import { openPage } from '@/modules/browser/browser.open';
 import { BrowserOrderSchema, MOST_WAITING } from '@/modules/browser/browser.types';
 import { createGuard } from '@/modules/fetcher/fetcher.guard';
-import { startOrderServer } from '@/modules/fetcher/fetcher.server';
+import { service, startOrderServer } from '@/modules/fetcher/fetcher.server';
 
 // No `dotenv` here on purpose, as in the fetcher: the settings file holds secrets that this process must not know.
 async function main(): Promise<void> {
@@ -14,9 +14,8 @@ async function main(): Promise<void> {
   const stopping = new AbortController();
   let last: Promise<unknown> = Promise.resolve();
   let waiting = 0;
-  const server = await startOrderServer(BROWSER_SOCKET, {
-    path: '/open', schema: BrowserOrderSchema,
-    work: async (order, gone) => {
+  const server = await startOrderServer(BROWSER_SOCKET, [
+    service('/open', BrowserOrderSchema, async (order, gone) => {
       if (waiting > MOST_WAITING) throw new Error('Too many pages wait for the browser');
       waiting++;
       const before = last;
@@ -28,8 +27,8 @@ async function main(): Promise<void> {
       })();
       last = mine.catch(() => undefined);
       try { return await mine; } finally { waiting--; }
-    },
-  });
+    }),
+  ]);
   logger.info('Browser process started');
   const stop = (): void => {
     stopping.abort();

@@ -13,7 +13,7 @@ import type { IncidentDetailsRow } from '../incident.types';
 import { IncidentBadge, lengthOf, titleOf } from './IncidentList';
 
 const REFRESH_MS = 5_000;
-const KINDS: Record<DeliveryKind, string> = { DOWN: 'Said that it is down', UP: 'Said that it is up again', REMINDER: 'Reminded', SLOW: 'Said that it is slow', TEST: 'Test', CHANGE: 'Told a change', UNREADABLE: 'Said that a page cannot be watched', READABLE: 'Said that a page is watched again' };
+const KINDS: Record<DeliveryKind, string> = { DOWN: 'Said that it is down', UP: 'Said that it is up again', REMINDER: 'Reminded', ENDING: 'Said that it ends soon', SLOW: 'Said that it is slow', TEST: 'Test', CHANGE: 'Told a change', UNREADABLE: 'Said that a page cannot be watched', READABLE: 'Said that a page is watched again' };
 
 function DeliveryState({ delivery: { deliveryStatus, attempts, nextAttemptAt, sentAt } }: { delivery: DeliveryRow }) {
   if (deliveryStatus === 'SENT') return <span className="flex items-center gap-2">{sentAt && <Time value={sentAt} />}<Badge variant="success">Sent</Badge></span>;

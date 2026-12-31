@@ -27,9 +27,9 @@ export function start(file: string, env: Record<string, string | undefined>) {
   return { child, output: () => output, ended: new Promise<number | null>((resolve) => { child.once('exit', resolve); }) };
 }
 /** With `hasNetwork` the sites that are always there answer. */
-export async function startFetcher(digits: string[], hasNetwork = true) {
+export async function startFetcher(digits: string[], hasNetwork = true, more: Record<string, string> = {}) {
   if (hasNetwork) await serve('29', (_request, response) => { response.end(); });
-  const fetcher = start('fetcher/index.ts', { FETCHER_SOCKET: process.env.FETCHER_SOCKET, FETCHER_ALLOWED_TARGETS: [...digits, '29'].map(testAddress).join(',') });
+  const fetcher = start('fetcher/index.ts', { FETCHER_SOCKET: process.env.FETCHER_SOCKET, FETCHER_ALLOWED_TARGETS: [...digits, '29'].map(testAddress).join(','), ...more });
   await expect.poll(fetcher.output, { timeout: 10_000 }).toContain('Fetcher started');
   return fetcher;
 }

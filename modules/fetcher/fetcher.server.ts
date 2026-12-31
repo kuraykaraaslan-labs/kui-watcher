@@ -26,27 +26,32 @@ async function readOrder(request: IncomingMessage): Promise<unknown> {
 }
 
 /** What a process does for others: one kind of order at one path. */
-export type Service<T extends z.ZodType> = { path: string; schema: T; work: (order: z.output<T>, gone: AbortSignal) => Promise<unknown> };
+export type Service = { path: string; carryOut: (order: unknown, gone: AbortSignal) => Promise<unknown> | null };
+export const service = <T extends z.ZodType>(path: string, schema: T, work: (order: z.output<T>, gone: AbortSignal) => Promise<unknown>): Service => ({
+  path, carryOut: (order, gone) => { const valid = schema.safeParse(order); return valid.success ? work(valid.data, gone) : null; },
+});
 
-async function answer<T extends z.ZodType>(request: IncomingMessage, response: ServerResponse, { path: place, schema, work }: Service<T>): Promise<void> {
+async function answer(request: IncomingMessage, response: ServerResponse, services: Service[]): Promise<void> {
   if (request.method === 'GET' && request.url === '/health') return send(response, 200, { status: 'ok' });
-  if (request.method !== 'POST' || request.url !== place) return send(response, 404, { status: 'unknown' });
-  const order = schema.safeParse(await readOrder(request));
-  if (!order.success) return send(response, 400, { status: 'invalid' });
+  const known = services.find(({ path: place }) => request.method === 'POST' && request.url === place);
+  if (!known) return send(response, 404, { status: 'unknown' });
+  const order = await readOrder(request);
   // Whoever asked is gone: a worker that was killed must not leave checks behind that run next to those of the new one.
   const gone = new AbortController();
   response.once('close', () => gone.abort());
-  const result = await work(order.data, gone.signal);
+  const work = known.carryOut(order, gone.signal);
+  if (!work) return send(response, 400, { status: 'invalid' });
+  const result = await work;
   if (!gone.signal.aborted) send(response, 200, result);
 }
 
 /** Orders come on a socket of the machine, never on a port, and only from members of its group. */
-export async function startOrderServer<T extends z.ZodType>(socket: string, service: Service<T>): Promise<Server> {
+export async function startOrderServer(socket: string, services: Service[]): Promise<Server> {
   await mkdir(path.dirname(path.resolve(socket)), { recursive: true });
   // Left behind by one that was killed; listening there would fail.
   await rm(socket, { force: true });
   const server = createServer((request, response) => {
-    answer(request, response, service).catch((error: unknown) => {
+    answer(request, response, services).catch((error: unknown) => {
       logger.error('An order could not be carried out', error);
       if (!response.headersSent) send(response, 500, { status: 'failed' });
     });

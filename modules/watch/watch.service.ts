@@ -100,6 +100,8 @@ export default class WatchService {
         isPaused, leaseId: null, leaseUntil: null, nextCheckAt: isPaused ? null : now, plannedAt: firstRegular(watch, watchId, now),
         ...(isPaused ? {} : { watchState: 'NEW' as const, stateSince: now, streak: 0, isMeasured: true, lastReason: null, lastDetail: null }),
       });
+      // A job gets its whole time again.
+      if (!isPaused && watch.factMemory) await manager.update(Watch, { watchId }, { factMemory: { ...watch.factMemory, since: now.toISOString() } });
       await this.record(manager, userId, isPaused ? 'WATCH_PAUSED' : 'WATCH_RESUMED', watch.name, watch.url);
     });
   }
@@ -151,7 +153,7 @@ export default class WatchService {
     });
   }
 
-  private static async refuseRing(manager: EntityManager, watchId: string, dependsOnId: string | null): Promise<void> {
+  static async refuseRing(manager: EntityManager, watchId: string, dependsOnId: string | null): Promise<void> {
     const seen = new Set<string>();
     for (let next = dependsOnId; next && !seen.has(next);) {
       if (next === watchId) throw new AppError(WatchMessages.RING, 400);

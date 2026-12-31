@@ -1,8 +1,7 @@
 'use client';
 
-import { AlertBanner, Badge, DataTable, PageHeader, type TableColumn } from '@kuraykaraaslan/kui-react/ui';
+import { AlertBanner, Badge, Button, DataTable, PageHeader, type TableColumn } from '@kuraykaraaslan/kui-react/ui';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { axiosInstance, errorMessage } from '@/libs/axios';
 import { useApi } from '@/libs/axios/use-api';
@@ -36,7 +35,6 @@ const COLUMNS: TableColumn<WatchListRow>[] = [
 ];
 
 export function SiteList() {
-  const router = useRouter();
   const { data, error, reload } = useApi<{ items: WatchListRow[] }>('/watches', REFRESH_MS);
   const [isAdding, setAdding] = useState(false);
   const [editing, setEditing] = useState<WatchListRow['site'] | null>(null);
@@ -47,7 +45,14 @@ export function SiteList() {
   };
   return (
     <div className="space-y-4">
-      <PageHeader title="Sites" actions={[{ label: 'Watch a page', variant: 'outline', onClick: () => router.push('/pages/new') }, { label: 'Add sites', onClick: () => setAdding(true) }]} />
+      <PageHeader title="Sites" />
+      {/* Not the actions of the header: they do not fit beside the title on a phone. */}
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => setAdding(true)}>Add sites</Button>
+        <Button as={Link} href="/pages/new" variant="outline">Watch a page</Button>
+        <Button as={Link} href="/sources/new" variant="outline">Watch a feed, value or file</Button>
+        <Button as={Link} href="/facts/new" variant="outline">Watch a certificate, port or job</Button>
+      </div>
       {message && <AlertBanner variant={message.variant} message={message.text} />}
       {data && error && <AlertBanner variant="warning" message={error} />}
       {data ? (

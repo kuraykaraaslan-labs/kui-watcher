@@ -2,12 +2,13 @@ import { Resolver } from 'node:dns/promises';
 import { request, type IncomingMessage } from 'node:http';
 import { connect, isIP, type Socket } from 'node:net';
 import { pipeline, type Readable } from 'node:stream';
-import { connect as connectTls } from 'node:tls';
+import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { Guard } from './fetcher.guard';
+import { certificateOf } from './fetcher.probe';
 import { extractInThread, readInThread } from './fetcher.reader';
 import {
-  FETCH_SECONDS, FetchOrderSchema, MAX_REDIRECTS, type FetchAnswer, type FetchFailure, type FetchMethod, type FetchOrder, type FetchStep,
+  FETCH_SECONDS, FetchOrderSchema, MAX_REDIRECTS, type Certificate, type FetchAnswer, type FetchFailure, type FetchMethod, type FetchOrder, type FetchStep,
 } from './fetcher.types';
 
 const USER_AGENT = 'kui-watcher/0.1';
@@ -43,7 +44,7 @@ export const resolveName: Resolve = async (name, signal) => {
   }
 };
 
-function opened<T extends Socket>(socket: T, event: 'connect' | 'secureConnect', signal: AbortSignal): Promise<T> {
+export function opened<T extends Socket>(socket: T, event: 'connect' | 'secureConnect', signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const abort = (): void => { socket.destroy(); reject(signal.reason); };
     if (signal.aborted) return abort();
@@ -114,6 +115,16 @@ export function checkedUrl(text: string, base: URL | undefined, reason: FetchFai
   return url;
 }
 
+/** An expired, a wrong and an incomplete certificate need different work, so they are told apart. */
+export function certificateProblem(code: string, certificate: Certificate | null): [FetchFailure, string] {
+  if (code === 'CERT_HAS_EXPIRED') return ['CERT_EXPIRED', certificate ? `It ended on ${certificate.endsAt.slice(0, 10)}` : 'The certificate has ended'];
+  if (code === 'CERT_NOT_YET_VALID') return ['CERT_EXPIRED', certificate ? `It begins only on ${certificate.startsAt.slice(0, 10)}` : 'The certificate does not count yet'];
+  if (code === 'ERR_TLS_CERT_ALTNAME_INVALID') return ['CERT_NAME', certificate?.name ? `It is for another name: ${certificate.name}` : 'The certificate is for another name'];
+  if (code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE') return ['CERT_INCOMPLETE', 'The server does not send the certificate between its own and a known authority. Browsers often hide this, programs fail'];
+  if (/SELF_SIGNED|UNABLE_TO_GET_ISSUER/.test(code)) return ['CERTIFICATE', `It does not come from a known authority (${code})`];
+  return ['CERTIFICATE', `The certificate is not accepted (${code})`];
+}
+
 /** Where nothing has a time limit of its own. */
 export const NOT_ANSWERED = new AbortController().signal;
 
@@ -124,7 +135,7 @@ export function failureOf(error: unknown, step: FetchStep, timeout: AbortSignal,
   if (timeout.aborted) return as('TIMEOUT', `No end after ${seconds} seconds`);
   if (code === 'ECONNREFUSED') return as('CONNECTION_REFUSED', 'The server takes no connection on this port');
   if (['ENETUNREACH', 'EHOSTUNREACH', 'ETIMEDOUT', 'EADDRNOTAVAIL', 'EACCES', 'EPERM'].includes(code)) return as('UNREACHABLE', `There is no way to the server (${code})`);
-  if (step === 'TLS' && /CERT|SIGNED|SIGNATURE|CRL|HOSTNAME/.test(code)) return as('CERTIFICATE', `${(error as Error).message} (${code})`);
+  if (step === 'TLS' && /CERT|SIGNED|SIGNATURE|CRL|HOSTNAME/.test(code)) return as(...certificateProblem(code, null));
   if (step === 'BODY' && /^(Z_|ERR__?ERROR|ERR_BROTLI|ERR_PADDING|ERR__)/.test(code)) return as('BAD_ANSWER', `The answer could not be unpacked (${code})`);
   if (code.startsWith('HPE_')) return as('BAD_ANSWER', `The answer is not valid HTTP (${code})`);
   return as('CONNECTION_LOST', `The connection ended too early${code ? ` (${code})` : ''}`);
@@ -154,7 +165,7 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
     const from = performance.now();
     try { return await work; } finally { spent[part] = (spent[part] ?? 0) + performance.now() - from; }
   }
-  const answer: Omit<FetchAnswer, 'steps' | 'failure'> = { url: order.url, redirects: 0, address: null, status: null, headers: {}, text: '', page: null, extract: null, extractProblem: null, shot: null, print: null, size: 0, isCut: false, found: order.find.map(() => false) };
+  const answer: Omit<FetchAnswer, 'steps' | 'failure'> = { url: order.url, redirects: 0, address: null, status: null, headers: {}, text: '', page: null, extract: null, extractProblem: null, certificate: null, shot: null, print: null, size: 0, isCut: false, found: order.find.map(() => false) };
   let step: FetchStep = 'NAME';
   let failure: FetchAnswer['failure'] = null;
   let socket: Socket | undefined;
@@ -179,7 +190,8 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
         // No server name for a bare address: the standard does not allow one, but the certificate is still compared with it.
         const plain = socket;
         socket = await timed('tls', opened(connectTls({ socket: plain, host, ...(isIP(host) ? {} : { servername: host }), ALPNProtocols: ['http/1.1'] }), 'secureConnect', signal));
-      }
+        answer.certificate = certificateOf(socket as TLSSocket);
+      } else answer.certificate = null;
       // Without a listener an error between two steps would end the process.
       socket.on('error', () => undefined);
 

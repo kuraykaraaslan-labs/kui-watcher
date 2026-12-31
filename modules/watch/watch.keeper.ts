@@ -10,21 +10,26 @@ import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { Check } from '@/modules/check/entities/Check';
 import { BROWSER_TIMEOUT_MS, fetchThroughFetcher, openInBrowser } from '@/modules/fetcher/fetcher.client';
 import { FETCH_SECONDS, type FetchAnswer } from '@/modules/fetcher/fetcher.types';
+import { endOf, type Ends } from '@/modules/fact/fact.decide';
+import { digestFact, tellEnding, type FactLook } from '@/modules/fact/fact.keeper';
 import IncidentService from '@/modules/incident/incident.service';
+import type { SourceKind } from '@/modules/source/source.types';
 import { digestSource, lookAt, MAPS_MS } from '@/modules/source/source.keeper';
 import { Watch } from './entities/Watch';
-import { advance, AGAIN_SECONDS, judge, PAGE_AGAIN_SECONDS, type Verdict } from './watch.decide';
+import { advance, AGAIN_SECONDS, AT_ONCE, FACT_AGAIN_SECONDS, judge, PAGE_AGAIN_SECONDS, type Verdict } from './watch.decide';
 import { NO_NETWORK_DETAIL, WATCHER_AWAY_DETAIL } from './watch.messages';
 import { isOwnFault, REFERENCE_MS } from './watch.network';
 import { nextRegular } from './watch.schedule';
 import WatchService from './watch.service';
-import type { CheckReason } from './watch.types';
+import { isPublished, type CheckReason, type WatchKind } from './watch.types';
 
 const MAX_AT_ONCE = 50;
 /** Longer than any check can take. After it, a check whose worker was killed is made again. */
 const LEASE_MS = (FETCH_SECONDS + 7) * 1000 + REFERENCE_MS;
 /** Later than this, there is a gap in the history. Longer than a lease, so that a restart alone is none. */
 const LATE_MS = 60_000;
+
+const againOf = (kind: WatchKind): readonly number[] => (isPublished(kind) ? PAGE_AGAIN_SECONDS : kind === 'HTTP' || kind === 'TCP' ? AGAIN_SECONDS : kind === 'HEARTBEAT' ? AT_ONCE : FACT_AGAIN_SECONDS);
 
 /** For a page the robots.txt is read first. */
 const leaseOf = ({ watchKind, page }: Watch): number => LEASE_MS + (page?.browser ? BROWSER_TIMEOUT_MS : watchKind === 'HTTP' ? 0 : (FETCH_SECONDS + 3) * 1000 + (watchKind === 'SITEMAP' ? MAPS_MS : 0));
@@ -87,6 +92,7 @@ export class WatchKeeper {
     let answer: FetchAnswer | null = null;
     let verdict: Verdict | null = null;
     let outcome: Outcome | null = null;
+    let look: FactLook | null = null;
     try {
       if (watch.watchKind === 'PAGE') {
         if (watch.page!.respectRobots && !await this.robots.allows(watch.url)) verdict = { result: 'FAILED', reason: 'ROBOTS', detail: PageMessages.ROBOTS };
@@ -96,14 +102,18 @@ export class WatchKeeper {
           outcome = await digest(watch, answer, startedAt);
           verdict = outcome.verdict;
         }
-      } else if (watch.source && watch.watchKind !== 'HTTP') {
-        const { source, watchKind, url } = watch;
+      } else if (watch.fact) {
+        look = await digestFact(watch, startedAt, plannedAt, LATE_MS, this.shutdown);
+        verdict = look.verdict;
+      } else if (watch.source) {
+        const { source, url } = watch;
+        const watchKind = watch.watchKind as SourceKind;
         if (source.respectRobots && watchKind !== 'RELEASE' && !await this.robots.allows(url)) verdict = { result: 'FAILED', reason: 'ROBOTS', detail: PageMessages.ROBOTS };
         else {
           // While something is being confirmed, "nothing new" would be no answer.
-          const look = await lookAt(watchKind, url, source, watch.pageMemory?.pending ? null : watch.pageMemory, (order) => fetchThroughFetcher(order, this.shutdown));
-          answer = look.answer;
-          outcome = await digestSource(watch, look, startedAt);
+          const seen = await lookAt(watchKind, url, source, watch.pageMemory?.pending ? null : watch.pageMemory, (order) => fetchThroughFetcher(order, this.shutdown));
+          answer = seen.answer;
+          outcome = await digestSource(watch, seen, startedAt);
           verdict = outcome.verdict;
         }
       } else {
@@ -119,7 +129,8 @@ export class WatchKeeper {
       logger.warn(`${watch.name} could not be checked`, error);
     }
     const isOurs = verdict !== null && await isOwnFault(verdict.reason);
-    await this.store({ watch, leaseId, plannedAt, startedAt }, answer, isOurs ? null : verdict, outcome, isOurs ? 'NO_NETWORK' : 'FETCHER_AWAY');
+    const why = isOurs ? { reason: 'NO_NETWORK' as const, detail: NO_NETWORK_DETAIL } : look?.unknown ?? { reason: 'FETCHER_AWAY' as const, detail: null };
+    await this.store({ watch, leaseId, plannedAt, startedAt }, answer, isOurs ? null : verdict, outcome, why, look);
   }
 
   /** What stands on the same server, or depends on this one, probably fails too. Asked now, even if it was well a second ago, all of it is in one message. */
@@ -129,47 +140,51 @@ export class WatchKeeper {
        AND ("serverAddress" = $3 OR "dependsOnId" = $2 OR "watchId" = $4)`, [now, watchId, serverAddress, dependsOnId]);
   }
 
-  private async store({ watch, leaseId, plannedAt, startedAt }: Taken, answer: FetchAnswer | null, verdict: Verdict | null, outcome: Outcome | null, whyNot: CheckReason): Promise<void> {
+  private async store({ watch, leaseId, plannedAt, startedAt }: Taken, answer: FetchAnswer | null, verdict: Verdict | null, outcome: Outcome | null, whyNot: { reason: CheckReason; detail: string | null }, look: FactLook | null): Promise<void> {
     const { watchId } = watch;
     const now = new Date();
-    const isPage = watch.watchKind !== 'HTTP';
-    const regular = nextRegular(watch, watchId, watch.plannedAt, now);
-    const next = verdict && advance({ state: watch.watchState, streak: watch.streak }, verdict.result, isPage ? PAGE_AGAIN_SECONDS : AGAIN_SECONDS);
+    const isPage = isPublished(watch.watchKind);
+    const regular = look?.nextAt ?? nextRegular(watch, watchId, watch.plannedAt, now);
+    const next = verdict && advance({ state: watch.watchState, streak: watch.streak }, verdict.result, againOf(watch.watchKind));
     // To confirm a change, to look at a failure again, or not before the other side wants to be asked.
-    const soon = Math.min(next?.againSeconds ?? Infinity, outcome?.againSeconds ?? Infinity);
+    const soon = Math.min(next?.againSeconds ?? Infinity, outcome?.againSeconds ?? look?.againSeconds ?? Infinity);
     const planned = soon === Infinity ? regular : new Date(now.getTime() + soon * 1000);
     const pause = isPage && answer && pauseAfter(answer, now);
     const earliest = new Date(now.getTime() + (pause || 0) * 1000);
+    const [ms, address] = [answer ? answer.steps.total : look?.ms ?? null, answer?.address ?? look?.address ?? null];
+    const ends: Ends | null = look?.ends ?? (watch.watchKind === 'HTTP' ? endOf(answer?.certificate ?? null) : null);
     const isChanged = next !== null && next.state !== watch.watchState;
     await (await systemDataSource()).transaction(async (manager) => {
       const { affected } = await manager.update(Watch, { watchId, leaseId }, {
         leaseId: null, leaseUntil: null, plannedAt: regular, isMeasured: verdict !== null, lastCheckAt: startedAt,
         nextCheckAt: pause && planned < earliest ? earliest : planned,
         ...(next && verdict ? {
-          watchState: next.state, streak: next.streak, lastMs: answer?.steps.total ?? null, lastReason: verdict.reason, lastDetail: verdict.detail,
+          watchState: next.state, streak: next.streak, lastMs: ms, lastReason: verdict.reason, lastDetail: verdict.detail,
           // It went down when it failed first, not when that was certain.
-          ...(isChanged && next.state !== 'DOWN' ? { stateSince: startedAt } : {}),
-        } : { lastReason: whyNot, lastDetail: whyNot === 'NO_NETWORK' ? NO_NETWORK_DETAIL : null }),
-        ...(answer?.address ? { serverAddress: answer.address } : {}),
+          ...(isChanged && (next.state !== 'DOWN' || watch.watchState !== 'SUSPECT') ? { stateSince: startedAt } : {}),
+        } : { lastReason: whyNot.reason, lastDetail: whyNot.detail }),
+        ...(address ? { serverAddress: address } : {}),
       });
       // Changed, paused or deleted meanwhile, or taken over after the lease had ended.
       if (affected !== 1) return;
       await outcome?.apply(manager);
+      await look?.apply?.(manager);
+      if (ends && verdict) await tellEnding(manager, watch, ends, now);
       if (isPage && isChanged && verdict && (next.state === 'DOWN' || watch.watchState === 'DOWN')) await tellReadable(manager, watch, verdict, next.state !== 'DOWN', now);
       else if (isChanged && verdict && !isPage) {
-        if (next.state === 'DOWN') await IncidentService.wentDown(manager, watch, { since: watch.stateSince, reason: verdict.reason, detail: verdict.detail }, now);
+        if (next.state === 'DOWN') await IncidentService.wentDown(manager, watch, { since: watch.watchState === 'SUSPECT' ? watch.stateSince : startedAt, reason: verdict.reason, detail: verdict.detail }, now);
         if (watch.watchState === 'DOWN') await IncidentService.cameBack(manager, watchId, now);
         if (next.state === 'SLOW') await IncidentService.gotSlow(manager, watch, verdict.detail, now);
-        if (next.state === 'SUSPECT') await this.askNeighbours(manager, watch, answer?.address ?? watch.serverAddress, now);
+        if (next.state === 'SUSPECT') await this.askNeighbours(manager, watch, address ?? watch.serverAddress, now);
       }
       const base = { watchId, startedAt, plannedAt };
-      if (startedAt.getTime() - plannedAt.getTime() > LATE_MS) {
+      if (startedAt.getTime() - plannedAt.getTime() > LATE_MS && whyNot.reason !== 'WATCHER_AWAY') {
         await manager.insert(Check, { ...base, startedAt: new Date(startedAt.getTime() - 1), checkId: randomUUID(), checkResult: 'NOT_MEASURED', reason: 'WATCHER_AWAY', detail: WATCHER_AWAY_DETAIL });
       }
       const isFirstFailure = verdict?.result === 'FAILED' && !['SUSPECT', 'DOWN'].includes(watch.watchState);
       await manager.insert(Check, {
-        ...base, checkId: randomUUID(), checkResult: verdict?.result ?? 'NOT_MEASURED', reason: verdict ? verdict.reason : whyNot, detail: verdict ? verdict.detail : whyNot === 'NO_NETWORK' ? NO_NETWORK_DETAIL : null,
-        nameMs: answer?.steps.name ?? null, connectMs: answer?.steps.connect ?? null, tlsMs: answer?.steps.tls ?? null, firstByteMs: answer?.steps.firstByte ?? null, totalMs: answer?.steps.total ?? null,
+        ...base, checkId: randomUUID(), checkResult: verdict?.result ?? 'NOT_MEASURED', reason: verdict ? verdict.reason : whyNot.reason, detail: verdict ? verdict.detail : whyNot.detail,
+        nameMs: answer?.steps.name ?? null, connectMs: answer?.steps.connect ?? null, tlsMs: answer?.steps.tls ?? null, firstByteMs: answer?.steps.firstByte ?? null, totalMs: ms,
         statusCode: answer?.status ?? null,
         // PostgreSQL takes no NUL in a text.
         evidence: isFirstFailure && answer ? JSON.parse(JSON.stringify({ url: answer.url, step: answer.failure?.step ?? null, headers: answer.headers, text: answer.text }).replaceAll('\\u0000', '')) : null,

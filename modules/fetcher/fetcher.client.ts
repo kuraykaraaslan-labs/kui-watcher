@@ -1,8 +1,9 @@
 import 'server-only';
 import { request } from 'node:http';
+import type { z } from 'zod';
 import { serverEnv } from '@/libs/env.server';
 import { PAGE_SECONDS, MOST_WAITING, type BrowserOrder } from '@/modules/browser/browser.types';
-import { FETCH_SECONDS, FetchAnswerSchema, type FetchAnswer, type FetchOrder } from './fetcher.types';
+import { FETCH_SECONDS, FetchAnswerSchema, ProbeAnswerSchema, type FetchAnswer, type FetchOrder, type ProbeAnswer, type ProbeOrder } from './fetcher.types';
 
 const TIMEOUT_MS = 3_000;
 /** The fetcher ends by itself before this. */
@@ -24,7 +25,7 @@ export const isFetcherAlive = (): Promise<boolean> => isAlive(serverEnv().FETCHE
 /** The browser is optional. */
 export const isBrowserAlive = async (): Promise<boolean> => { const { BROWSER_SOCKET } = serverEnv(); return Boolean(BROWSER_SOCKET) && isAlive(BROWSER_SOCKET); };
 
-function ask(socketPath: string, path: string, order: unknown, timeoutMs: number, stopped?: AbortSignal): Promise<FetchAnswer> {
+function ask<T extends z.ZodType>(schema: T, socketPath: string, path: string, order: unknown, timeoutMs: number, stopped?: AbortSignal): Promise<z.output<T>> {
   const timeout = AbortSignal.timeout(timeoutMs);
   return new Promise((resolve, reject) => {
     const call = request({
@@ -37,7 +38,7 @@ function ask(socketPath: string, path: string, order: unknown, timeoutMs: number
       response.once('end', () => {
         try {
           if (response.statusCode !== 200) throw new Error(`The process answered with ${response.statusCode}`);
-          resolve(FetchAnswerSchema.parse(JSON.parse(Buffer.concat(parts).toString('utf8'))));
+          resolve(schema.parse(JSON.parse(Buffer.concat(parts).toString('utf8'))));
         } catch (error) {
           reject(error as Error);
         }
@@ -49,6 +50,7 @@ function ask(socketPath: string, path: string, order: unknown, timeoutMs: number
 }
 
 /** Throws only if the fetcher itself does not work; a site that does not is described in the answer. Aborting ends the check there too. */
-export const fetchThroughFetcher = (order: FetchOrder, stopped?: AbortSignal): Promise<FetchAnswer> => ask(serverEnv().FETCHER_SOCKET, '/fetch', order, FETCH_TIMEOUT_MS, stopped);
+export const fetchThroughFetcher = (order: FetchOrder, stopped?: AbortSignal): Promise<FetchAnswer> => ask(FetchAnswerSchema, serverEnv().FETCHER_SOCKET, '/fetch', order, FETCH_TIMEOUT_MS, stopped);
 /** The same with a browser, for pages that only their scripts fill. */
-export const openInBrowser = (order: BrowserOrder, stopped?: AbortSignal): Promise<FetchAnswer> => ask(serverEnv().BROWSER_SOCKET, '/open', order, BROWSER_TIMEOUT_MS, stopped);
+export const openInBrowser = (order: BrowserOrder, stopped?: AbortSignal): Promise<FetchAnswer> => ask(FetchAnswerSchema, serverEnv().BROWSER_SOCKET, '/open', order, BROWSER_TIMEOUT_MS, stopped);
+export const probeThroughFetcher = (order: ProbeOrder, stopped?: AbortSignal): Promise<ProbeAnswer> => ask(ProbeAnswerSchema, serverEnv().FETCHER_SOCKET, '/probe', order, FETCH_TIMEOUT_MS, stopped);

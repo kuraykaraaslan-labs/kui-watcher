@@ -24,6 +24,9 @@ export const REASONS: Record<CheckReason, string> = {
   CONNECTION_LOST: 'Connection lost',
   TIMEOUT: 'No answer in time',
   CERTIFICATE: 'Certificate not valid',
+  CERT_EXPIRED: 'Certificate has ended',
+  CERT_NAME: 'Certificate for another name',
+  CERT_INCOMPLETE: 'Certificate chain incomplete',
   TOO_MANY_REDIRECTS: 'Too many redirects',
   BAD_REDIRECT: 'Redirect not usable',
   BAD_ANSWER: 'Answer not readable',
@@ -40,6 +43,14 @@ export const REASONS: Record<CheckReason, string> = {
   NOT_A_PAGE: 'Not what was expected',
   ROBOTS: 'robots.txt says no',
   PATTERN: 'Pattern to ignore not usable',
+  GREETING: 'Another greeting',
+  RECORD: 'Record not as expected',
+  NAME_ENDED: 'Registration has ended',
+  NO_END: 'End not known',
+  JOB_MISSING: 'Job did not call',
+  JOB_FAILED: 'Job failed',
+  JOB_STUCK: 'Job did not end',
+  NO_BEAT: 'Waiting for the first call',
 };
 
 export default WatchMessages;

@@ -9,19 +9,22 @@ import { useApi } from '@/libs/axios/use-api';
 import type { CheckRow } from '@/modules/check/check.types';
 import { LoadState } from '@/modules/common/ui/LoadState';
 import { Time } from '@/modules/common/ui/Time';
+import { FACT_NAMES } from '@/modules/fact/fact.types';
+import { BeatCard } from '@/modules/fact/ui/BeatCard';
 import { SiteDialog } from '@/modules/site/ui/SiteDialog';
 import { RecentChanges } from '@/modules/page/ui/RecentChanges';
 import { SOURCE_NAMES } from '@/modules/source/source.types';
 import { ValueChart } from '@/modules/source/ui/ValueChart';
 import { REASONS } from '../watch.messages';
 import { rhythmText } from '../watch.rhythm';
-import type { CheckResult, WatchDetails } from '../watch.types';
+import { isPublished, type CheckResult, type WatchDetails, type WatchKind } from '../watch.types';
 import { Steps } from './Steps';
 import { WatchStateBadge } from './WatchStateBadge';
 
 const REFRESH_MS = 5_000;
 /** For the chart; the table loads its own pages. */
 const CHART_CHECKS = 100;
+const KIND_NAMES: Record<WatchKind, string> = { HTTP: 'Site', PAGE: 'Page', ...SOURCE_NAMES, ...FACT_NAMES };
 const RESULTS: Record<CheckResult, { text: string; variant: 'success' | 'warning' | 'error' | 'neutral' }> = {
   OK: { text: 'Good', variant: 'success' }, SLOW: { text: 'Slow', variant: 'warning' }, FAILED: { text: 'Failed', variant: 'error' }, NOT_MEASURED: { text: 'Not measured', variant: 'neutral' },
 };
@@ -92,19 +95,21 @@ export function WatchDetail({ watchId }: { watchId: string }) {
       {watch.lastReason && !isPaused && <AlertBanner variant={watch.watchState === 'DOWN' ? 'error' : 'warning'} title={REASONS[watch.lastReason]} message={watch.lastDetail ?? ''} />}
       <Card title="At a glance">
         <DescriptionList columns={2} layout="stacked" items={[
-          { label: 'Address', value: <a href={watch.url} target="_blank" rel="noreferrer noopener" className="break-all underline">{watch.url}</a>, copyValue: watch.url, wide: true },
+          { label: 'Address', value: watch.fact ? <span className="break-all">{watch.url}</span> : <a href={watch.url} target="_blank" rel="noreferrer noopener" className="break-all underline">{watch.url}</a>, copyValue: watch.watchKind === 'HEARTBEAT' ? undefined : watch.url, wide: true },
           { label: 'Like this since', value: <Time value={watch.stateSince} /> },
-          { label: 'Kind', value: watch.watchKind === 'HTTP' ? null : watch.watchKind === 'PAGE' ? 'Page' : SOURCE_NAMES[watch.watchKind], hidden: watch.watchKind === 'HTTP' },
+          { label: 'Kind', value: KIND_NAMES[watch.watchKind], hidden: watch.watchKind === 'HTTP' },
           { label: 'Rhythm', value: rhythmText(watch) },
+          { label: watch.watchKind === 'DOMAIN' ? 'Registration ends' : 'Certificate ends', value: watch.endsAt && <Time value={watch.endsAt} />, hidden: !watch.endsAt },
           { label: 'Last check', value: watch.lastCheckAt && <Time value={watch.lastCheckAt} /> },
           { label: 'Next check', value: watch.nextCheckAt && <Time value={watch.nextCheckAt} /> },
           { label: 'Tags', value: site.tags.length > 0 ? <span className="flex flex-wrap gap-1">{site.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</span> : null, hidden: site.tags.length === 0 },
         ]} />
       </Card>
       {watch.watchKind === 'VALUE' && <ValueChart watchId={watchId} lastCheckAt={watch.lastCheckAt} />}
-      {watch.watchKind !== 'HTTP' && <RecentChanges watchId={watchId} reloadKey={watch.lastCheckAt} />}
-      {watch.watchKind === 'HTTP' && points.filter(({ y }) => y !== null).length > 1 && (
-        <Card title="Response time">
+      {watch.watchKind === 'HEARTBEAT' && <BeatCard watchId={watchId} />}
+      {(isPublished(watch.watchKind) || (watch.watchKind === 'DNS' && watch.fact?.expected.length === 0)) && <RecentChanges watchId={watchId} reloadKey={watch.lastCheckAt} />}
+      {!isPublished(watch.watchKind) && points.filter(({ y }) => y !== null).length > 1 && (
+        <Card title={watch.watchKind === 'HEARTBEAT' ? 'How long it took' : 'Response time'}>
           <LineChart series={[{ id: 'ms', name: 'All steps', data: points }]} xAxis="time" smooth={false} showLegend={false} yMin={0} yFormat={(value) => `${Math.round(value)} ms`} height={200} ariaLabel="Response time of the last checks" />
         </Card>
       )}

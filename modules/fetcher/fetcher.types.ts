@@ -15,7 +15,7 @@ export const FetchStepEnum = z.enum(['NAME', 'CONNECT', 'TLS', 'FIRST_BYTE', 'BO
 export type FetchStep = z.infer<typeof FetchStepEnum>;
 
 export const FetchFailureEnum = z.enum([
-  'ADDRESS_REFUSED', 'NAME_NOT_FOUND', 'NAME_FAILED', 'CONNECTION_REFUSED', 'UNREACHABLE', 'CONNECTION_LOST', 'TIMEOUT', 'CERTIFICATE',
+  'ADDRESS_REFUSED', 'NAME_NOT_FOUND', 'NAME_FAILED', 'CONNECTION_REFUSED', 'UNREACHABLE', 'CONNECTION_LOST', 'TIMEOUT', 'CERTIFICATE', 'CERT_EXPIRED', 'CERT_NAME', 'CERT_INCOMPLETE',
   'TOO_MANY_REDIRECTS', 'BAD_REDIRECT', 'BAD_ANSWER',
 ]);
 export type FetchFailure = z.infer<typeof FetchFailureEnum>;
@@ -59,6 +59,21 @@ export const ExtractSchema = z.discriminatedUnion('kind', [
 ]);
 export type Extract = z.infer<typeof ExtractSchema>;
 
+export const CertificateSchema = z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime(), issuer: z.string(), name: z.string() });
+export type Certificate = z.infer<typeof CertificateSchema>;
+
+export const RecordTypeEnum = z.enum(['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'CAA']);
+export type RecordType = z.infer<typeof RecordTypeEnum>;
+const host = z.string().min(1).max(253);
+const port = z.number().int().min(1).max(65535);
+/** Questions that are no web page: a certificate, a port, a record. */
+export const ProbeOrderSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('TLS'), host, port }),
+  z.object({ kind: z.literal('TCP'), host, port, isGreeted: z.boolean() }),
+  z.object({ kind: z.literal('DNS'), host, type: RecordTypeEnum }),
+]);
+export type ProbeOrder = z.infer<typeof ProbeOrderSchema>;
+
 /** What the worker asks for. */
 export const FetchOrderSchema = z.object({
   url: z.string().max(4_000),
@@ -98,9 +113,22 @@ export const FetchAnswerSchema = z.object({
   extract: ExtractSchema.nullable().default(null),
   /** Why there is none although the answer came. */
   extractProblem: z.string().nullable().default(null),
+  /** Of the server that was asked last. */
+  certificate: CertificateSchema.nullable().default(null),
   /** Only from the browser: a picture of the page (JPEG), and the colours of the part that is compared; both base64. */
   shot: z.string().nullable().default(null),
   print: z.string().nullable().default(null),
   failure: z.object({ reason: FetchFailureEnum, step: FetchStepEnum, detail: z.string() }).nullable(),
 });
 export type FetchAnswer = z.infer<typeof FetchAnswerSchema>;
+
+export const ProbeAnswerSchema = z.object({
+  address: z.string().nullable(),
+  ms,
+  certificate: CertificateSchema.nullable(),
+  /** The first line that the server says by itself. Text of strangers. */
+  greeting: z.string().nullable(),
+  records: z.array(z.string()).nullable(),
+  failure: FetchAnswerSchema.shape.failure,
+});
+export type ProbeAnswer = z.infer<typeof ProbeAnswerSchema>;

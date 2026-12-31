@@ -19,9 +19,11 @@ it('shows the words of a line that changed, and whole lines that came or went', 
 
 it('stays quick with two long pages that share nothing', () => {
   const page = (word: string) => Array.from({ length: 15_000 }, (_, i) => `${word} ${i * 7} ${word}${i}`);
-  const begin = Date.now();
+  // Its own time, not that of a busy machine.
+  const begin = process.cpuUsage();
   expect(compare(page('a'), page('b')).rows.length).toBeGreaterThan(0);
-  expect(Date.now() - begin).toBeLessThan(5_000);
+  const { user, system } = process.cpuUsage(begin);
+  expect((user + system) / 1000).toBeLessThan(5_000);
 });
 
 it('learns what changes at every look: clocks, counters, dates, but not the rest', () => {

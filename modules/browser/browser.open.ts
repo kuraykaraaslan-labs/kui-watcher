@@ -63,7 +63,7 @@ export async function openPage(input: BrowserOrder, guard: Guard, stopped: Abort
   const ended = new AbortController();
   const signal = AbortSignal.any([stopped, timeout, ended.signal]);
   const answer: FetchAnswer = {
-    url: order.url, redirects: 0, address: null, status: null, headers: {}, text: '', page: null, extract: null, extractProblem: null, shot: null, print: null, size: 0, isCut: false, found: [],
+    url: order.url, redirects: 0, address: null, status: null, headers: {}, text: '', page: null, extract: null, extractProblem: null, certificate: null, shot: null, print: null, size: 0, isCut: false, found: [],
     steps: { name: null, connect: null, tls: null, firstByte: null, total: 0 }, failure: null,
   };
   let browser: Browser | undefined;

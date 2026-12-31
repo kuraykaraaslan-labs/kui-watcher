@@ -2,14 +2,18 @@ import { fetcherEnv } from '@/libs/env.fetcher';
 import { logger } from '@/libs/logger';
 import { guardedFetch } from '@/modules/fetcher/fetcher.fetch';
 import { createGuard } from '@/modules/fetcher/fetcher.guard';
-import { startOrderServer } from '@/modules/fetcher/fetcher.server';
-import { FetchOrderSchema } from '@/modules/fetcher/fetcher.types';
+import { probe } from '@/modules/fetcher/fetcher.probe';
+import { service, startOrderServer } from '@/modules/fetcher/fetcher.server';
+import { FetchOrderSchema, ProbeOrderSchema } from '@/modules/fetcher/fetcher.types';
 
 // No `dotenv` here on purpose: the settings file holds secrets that this process must not know.
 async function main(): Promise<void> {
   const { FETCHER_SOCKET, FETCHER_ALLOWED_TARGETS } = fetcherEnv();
   const guard = createGuard(FETCHER_ALLOWED_TARGETS);
-  const server = await startOrderServer(FETCHER_SOCKET, { path: '/fetch', schema: FetchOrderSchema, work: (order, gone) => guardedFetch(order, guard, gone) });
+  const server = await startOrderServer(FETCHER_SOCKET, [
+    service('/fetch', FetchOrderSchema, (order, gone) => guardedFetch(order, guard, gone)),
+    service('/probe', ProbeOrderSchema, (order, gone) => probe(order, guard, gone)),
+  ]);
   logger.info('Fetcher started');
   const stop = (): void => {
     server.close(() => logger.info('Fetcher stopped'));
