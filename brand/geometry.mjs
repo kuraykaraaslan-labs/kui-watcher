@@ -37,8 +37,9 @@ export const COLORS = {
   toneOne: "#3b82f6",
   /** Dark-surface variant of the same. */
   toneOneInverse: "#60a5fa",
-  /** THE CHANGE: the text marker, for what is new since the last look. Yellow is not used by any other mark of the family. */
-  toneTwo: "#eab308",
+  /** THE CHANGE: the text marker, for what is new since the last look. Lime is the widest hue gap left in the family,
+   *  between kui-viewer's amber and kui-player's green; a yellow would be taken for the amber. */
+  toneTwo: "#84cc16",
   /** Family dark ground / light foreground. */
   tile: "#0f172a",
   tileInverse: "#020617",

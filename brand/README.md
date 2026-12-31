@@ -21,10 +21,10 @@ Nothing in that list may differ between products, so that someone who knows two 
 | Role | Value | Why |
 |---|---|---|
 | first tone | `#3b82f6`, on dark surfaces `#60a5fa` | the family's blue |
-| second tone | `#eab308` | **the change**: the text marker, for what is new since the last look. No other mark of the family is yellow |
+| second tone | `#84cc16` | **the change**: the text marker, for what is new since the last look. Lime lies in the widest gap of the family, between kui-viewer's amber and kui-player's green |
 | tile | `#0f172a`, on dark surfaces `#020617` | the family's dark ground |
 
-In the panel these are the tokens `--brand`, `--brand-new` and `--brand-tile`. Use the yellow for what is new
+In the panel these are the tokens `--brand`, `--brand-new` and `--brand-tile`. Use the lime for what is new
 and for nothing else. Everything else in the panel uses kui-react's tokens.
 
 ## Name
