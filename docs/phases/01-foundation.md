@@ -8,7 +8,7 @@
 - [x] Single sign-on, sessions with hashed tokens, audit log. No open registration.
 - [x] `watcher-worker` and `watcher-fetcher` as processes of their own; `/api/health` tells whether the worker is alive.
 - [x] Shell with Overview and Settings; light, dark and phone. Sites, Incidents and Changes get their place in the phase that builds them, so that the menu never leads to an empty page.
-- [ ] CI for lint, types, tests and build; a check that no secret is committed, because the repository is public. Written; it has not run on GitHub yet.
+- [ ] CI for lint, types, tests and build; a check that no secret is committed, because the repository is public. Written as `docs/ci.yml`; it belongs into `.github/workflows`, which needs a GitHub login with the `workflow` permission.
 
 **Done when**
 - [x] Every page and route except sign-in and health refuses an anonymous visitor.
