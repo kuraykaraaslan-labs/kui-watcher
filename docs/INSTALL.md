@@ -76,6 +76,12 @@ kui-watcher-browser on
 It takes about 400 MB on the disk and up to 900 MB of memory while a page is open, besides the 1.5 GB above. One page is open at a
 time, each in a new browser that is thrown away afterwards. `kui-watcher-browser off` removes it.
 
+## The agent on your servers
+
+In the panel, under Servers, add a server. It shows one line to enter on that server as root; it holds a token that is shown once. The
+agent has a user of its own, opens no port and takes no orders. What it sends: `python3 /usr/local/lib/kui-watcher-agent/agent.py show`.
+The same line without the token brings it up to date, and with `--remove` instead of the address it is gone again.
+
 ## Update, and go back
 
 The same steps as above, without `settings`. The new version is built next to the running one, the database is backed up, and only

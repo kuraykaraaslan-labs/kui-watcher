@@ -4,9 +4,9 @@
 
 **Tasks**
 - [ ] One script that installs and updates it, with a way back. Units with memory limits, so that it can never harm what else runs there.
-- [ ] A Linux user and firewall rules of its own for the fetcher.
+- [x] A Linux user and firewall rules of its own for the fetcher.
 - [ ] Panel over HTTPS under its own name (Q2), entered at the single sign-on.
-- [ ] Nightly backup, and a tried way to restore it.
+- [x] Nightly backup, and a tried way to restore it.
 - [ ] A watchman for the watcher: a small script on a third machine asks `/api/health` and writes by itself. The `watch.sh` of kui-deployer already does exactly this.
 - [ ] The own sites as first watches.
 
