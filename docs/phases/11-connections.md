@@ -9,8 +9,13 @@
 - [x] Badge with the uptime for a README.
 
 **Done when**
-- [ ] A new domain in kui-deployer is watched after one click. Tried against a stand-in only: kui-deployer has no such list yet.
+- [x] A new domain in kui-deployer is watched after one click.
 - [x] The exported file rebuilds all watches on an empty installation.
+
+**Tried against kui-deployer itself, 31 December 2026**, a copy with a database of its own: the token was made there under Settings, Watchers, and the address
+is `<its panel>/api/watch`. A new domain was offered after 23 seconds and had its first check half a second after the click; one that still waited for its DNS record
+was not offered. A deployment was seen while it ran and when it had ended. With the token taken back the panel says "Answered with 401".
+The domains were test names without an address, so the checks themselves failed as they should.
 
 ## What kui-deployer has to answer
 
