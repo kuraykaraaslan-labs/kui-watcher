@@ -19,15 +19,27 @@ export function pageOrder(url: string, { parts, leaveOut }: Pick<PageSettings, '
   return { url, read: { parts, leaveOut, outline: false }, headers: { Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1', ...(etag ? { 'If-None-Match': etag } : {}), ...(lastModified ? { 'If-Modified-Since': lastModified } : {}) } };
 }
 
+/** What a watch of another kind than HTTP has in its place; it means nothing there. */
+export const HTTP = { method: 'GET', followRedirects: true, expectedStatus: '200-299', mustContain: '', mustNotContain: '', slowMs: null } as const;
+
+export const FINE: Verdict = { result: 'OK', reason: null, detail: null };
+export const failed = (reason: CheckReason, detail: string): Verdict => ({ result: 'FAILED', reason, detail });
+
+/** What is wrong with an answer of any kind, or null. */
+export function refusalOf({ failure, status, headers }: FetchAnswer): Verdict | null {
+  if (failure) return failed(failure.reason, failure.detail);
+  if (status === 304) return null;
+  if (headers['cf-mitigated'] === 'challenge' || [401, 403, 429].includes(status ?? 0)) return failed('BLOCKED', `The site does not let the watcher in (status ${status})`);
+  return status === null || status < 200 || status > 299 ? failed('STATUS', `Answered with ${status}`) : null;
+}
+
 /** Can this be compared at all? What cannot is told once, and is never a change. `before`: the text it would be compared with. */
 export function judgePage(answer: FetchAnswer, { parts }: Pick<PageSettings, 'parts'>, before: string[] | null): Verdict {
-  const failed = (reason: CheckReason, detail: string): Verdict => ({ result: 'FAILED', reason, detail });
-  const { failure, status, headers, page, redirects } = answer;
-  if (failure) return failed(failure.reason, failure.detail);
-  if (status === 304) return { result: 'OK', reason: null, detail: null };
-  if (headers['cf-mitigated'] === 'challenge' || [401, 403, 429].includes(status ?? 0)) return failed('BLOCKED', `The site does not let the watcher in (status ${status})`);
+  const { status, headers, page, redirects } = answer;
+  if (status === 304) return FINE;
   if (page?.hasCaptcha && charsOf(page.lines) < SHORT) return failed('BLOCKED', 'The site asks whether a person is there (captcha)');
-  if (status === null || status < 200 || status > 299) return failed('STATUS', `Answered with ${status} instead of a page`);
+  const refusal = refusalOf(answer);
+  if (refusal) return refusal;
   if (!page) return failed('NOT_A_PAGE', `This is not a page with text, but ${headers['content-type']?.split(';')[0] ?? 'unknown'}`);
   if (page.hasPassword && redirects > 0 && charsOf(page.lines) < SHORT) return failed('NEEDS_LOGIN', 'The address leads to a sign-in');
   if (page.isMissing) return failed('PART_MISSING', `The chosen part is not on the page any more: ${parts.join(', ').slice(0, 200)}`);
@@ -36,7 +48,7 @@ export function judgePage(answer: FetchAnswer, { parts }: Pick<PageSettings, 'pa
   if (parts.length > 0 ? chars === 0 : chars < MIN_CHARS) return failed('ALMOST_EMPTY', 'There is almost no text. The page may need a browser');
   const had = before ? charsOf(before) : 0;
   if (parts.length === 0 && had >= WAS_LONG && chars < had / 10) return failed('ALMOST_EMPTY', `Only ${chars} letters are left of ${had}`);
-  return { result: 'OK', reason: null, detail: null };
+  return FINE;
 }
 
 export const hashOf = (lines: string[]): string => createHash('sha256').update(lines.join('\n')).digest('hex');

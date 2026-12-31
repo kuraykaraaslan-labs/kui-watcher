@@ -4,7 +4,7 @@
 
 **Tasks**
 - [x] `PAGE` watch: whole readable text, or one or more parts by selector; parts to leave out.
-- [ ] Set-up in three steps: address, preview of the extracted text with a choice of parts, rhythm and rules. A feed is offered if there is one.
+- [x] Set-up in three steps: address, preview of the extracted text with a choice of parts, rhythm and rules. A feed is offered if there is one.
 - [x] Learned noise from three fetches; ignore patterns; "ignore this from now on" beside every change.
 - [x] Conditional requests, confirmation by a second fetch, manners from section 6.
 - [x] States `BLOCKED` and `BROKEN` with a message, once.
@@ -27,5 +27,5 @@
 - If `robots.txt` itself cannot be read because the server is broken, the page is tried: its own failure is told.
 - The 50 newest texts of a page stay, and those of changes that the owner keeps. Changes go after a year, unless kept.
 - Collected messages come at nine on the clock of `TIME_ZONE`.
-- A feed is shown when the page is set up; choosing it instead comes with the `FEED` watch of phase 6.
+- A feed that a page names is offered while the page is set up; one click watches the feed instead (phase 6).
 - **Not done yet: the week with real pages,** which needs the list of phase 0.

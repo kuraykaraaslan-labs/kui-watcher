@@ -15,7 +15,7 @@ import WatchService, { rhythmOf } from '@/modules/watch/watch.service';
 import { PageChange } from './entities/PageChange';
 import { PageSnapshot } from './entities/PageSnapshot';
 import { compare } from './page.compare';
-import { judgePage, pageOrder } from './page.decide';
+import { HTTP, judgePage, pageOrder } from './page.decide';
 import { LOOK_LINES, type ListChangesInput, type LookInput, type LookResult, type PageWatchInput } from './page.dto';
 import { snapshotLines } from './page.keeper';
 import PageMessages from './page.messages';
@@ -37,8 +37,6 @@ const ask = (order: FetchOrder): Promise<FetchAnswer> => fetchThroughFetcher(ord
 });
 const robots = new Robots(ask);
 
-/** Only the fields that a page needs; the rest of a watch stays at values that mean nothing here. */
-const HTTP = { method: 'GET', followRedirects: true, expectedStatus: '200-299', mustContain: '', mustNotContain: '', slowMs: null } as const;
 const settingsOf = ({ parts, leaveOut, ignore, rule, ruleText, ruleWords, tell, respectRobots }: PageWatchInput): PageSettings => ({ parts, leaveOut, ignore, rule, ruleText, ruleWords, tell, respectRobots });
 
 function refuseSelectors({ parts, leaveOut }: Pick<PageSettings, 'parts' | 'leaveOut'>): void {
@@ -48,8 +46,8 @@ function refuseSelectors({ parts, leaveOut }: Pick<PageSettings, 'parts' | 'leav
   }
 }
 
-type ChangeOf = SafePageChange & { site: { siteId: string; name: string }; watch: { name: string; url: string } };
-const withPage = (change: PageChange): ChangeOf => ({ ...SafePageChangeSchema.parse(change), site: { siteId: change.watch.siteId, name: change.watch.site.name }, watch: { name: change.watch.name, url: change.watch.url } });
+type ChangeOf = SafePageChange & { site: { siteId: string; name: string }; watch: { name: string; url: string; watchKind: string } };
+const withPage = (change: PageChange): ChangeOf => ({ ...SafePageChangeSchema.parse(change), site: { siteId: change.watch.siteId, name: change.watch.site.name }, watch: { name: change.watch.name, url: change.watch.url, watchKind: change.watch.watchKind } });
 
 export default class PageService {
   /** The same as a check would see, and stores nothing. */
@@ -128,7 +126,7 @@ export default class PageService {
     const rows = all.slice(0, MOST_ROWS).flatMap((row, index): ChangeRow[] => {
       if (row.kind !== 'SAME') {
         const side = (kind: 'ADDED' | 'REMOVED'): string => row.pieces.filter((piece) => piece.kind === 'SAME' || piece.kind === kind).map(({ text }) => text).join('');
-        return [{ ...row, ignore: row.kind === 'CHANGED' ? patternFor(side('REMOVED'), side('ADDED')) : exactPattern(side(row.kind)) }];
+        return [{ ...row, ignore: !change.watch.page ? null : row.kind === 'CHANGED' ? patternFor(side('REMOVED'), side('ADDED')) : exactPattern(side(row.kind)) }];
       }
       const same = (lines: string[], hidden = 0): ChangeRow => ({ kind: 'SAME', lines, hidden });
       const head = index === 0 ? [] : row.lines.slice(0, AROUND);
@@ -153,7 +151,8 @@ export default class PageService {
   static async ignore(changeId: string, pattern: string, userId: string): Promise<void> {
     const { watchId } = await this.find(changeId);
     await WatchService.edit(watchId, async (watch, manager) => {
-      const page = watch.page!;
+      const { page } = watch;
+      if (!page) throw new AppError(WatchMessages.WRONG_KIND, 409);
       if (page.ignore.length >= MOST_PATTERNS) throw new AppError(PageMessages.TOO_MANY_PATTERNS, 409);
       await manager.update(Watch, { watchId }, { page: { ...page, ignore: [...new Set([...page.ignore, pattern])] }, pageMemory: watch.pageMemory && { ...watch.pageMemory, settledHash: null, etag: null, lastModified: null }, leaseId: null, leaseUntil: null });
       await manager.update(PageChange, { changeId }, { isRead: true });

@@ -32,6 +32,7 @@
     "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@fortawesome/react-fontawesome": "^3.5.0",
     "@hookform/resolvers": "^5.9.1",
+    "@kuraykaraaslan/kui-player": "file:vendor/kuraykaraaslan-kui-player-0.1.0.tgz",
     "@kuraykaraaslan/kui-react": "file:vendor/kuraykaraaslan-kui-react-1.0.1.tgz",
     "axios": "^1.21.1",
     "cheerio": "^1.2.0",
@@ -43,6 +44,7 @@
     "next": "16.5.3",
     "next-themes": "^0.4.6",
     "nodemailer": "^11.4.1",
+    "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -73,5 +75,8 @@
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.0.5"
+  },
+  "overrides": {
+    "@kuraykaraaslan/kui-player": "$@kuraykaraaslan/kui-player"
   }
 }

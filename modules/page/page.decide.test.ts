@@ -8,7 +8,7 @@ import { isAllowed, Robots } from './page.robots';
 
 const LONG = Array.from({ length: 60 }, (_, i) => `Line ${i} of an ordinary page with text`);
 const answer = (page: Partial<NonNullable<FetchAnswer['page']>> | null = {}, more: Partial<FetchAnswer> = {}): FetchAnswer => ({
-  url: 'https://a.example/', redirects: 0, address: null, status: 200, headers: { 'content-type': 'text/html' }, text: '', size: 1, isCut: false, found: [], failure: null,
+  url: 'https://a.example/', redirects: 0, address: null, status: 200, headers: { 'content-type': 'text/html' }, text: '', size: 1, isCut: false, found: [], failure: null, extract: null, extractProblem: null,
   steps: { name: 1, connect: 1, tls: 1, firstByte: 1, total: 4 }, page: page && { title: '', lines: LONG, isMissing: false, hasCaptcha: false, hasPassword: false, feeds: [], outline: [], ...page }, ...more,
 });
 const all = { parts: [] };

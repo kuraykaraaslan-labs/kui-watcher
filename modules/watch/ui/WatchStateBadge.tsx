@@ -22,9 +22,9 @@ type Standing = Pick<WatchRow, 'watchKind' | 'watchState' | 'isPaused' | 'isMeas
 export function shownState({ watchKind, watchState, isPaused, isMeasured, lastReason }: Standing): Shown {
   if (isPaused) return 'PAUSED';
   if (!isMeasured) return 'NOT_MEASURED';
-  // A page of others is not up or down for us, but can be read or not.
-  if (watchKind === 'PAGE' && watchState === 'DOWN') return lastReason === 'BLOCKED' || lastReason === 'ROBOTS' ? 'BLOCKED' : 'BROKEN';
-  return watchKind === 'PAGE' && watchState === 'UP' ? 'READ' : watchState;
+  // What others publish is not up or down for us, but can be read or not.
+  if (watchKind !== 'HTTP' && watchState === 'DOWN') return lastReason === 'BLOCKED' || lastReason === 'ROBOTS' ? 'BLOCKED' : 'BROKEN';
+  return watchKind !== 'HTTP' && watchState === 'UP' ? 'READ' : watchState;
 }
 export const stateText = (watch: Standing): string => LOOKS[shownState(watch)].text;
 /** The worst first. */

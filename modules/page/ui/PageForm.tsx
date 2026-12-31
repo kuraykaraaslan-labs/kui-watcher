@@ -2,6 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertBanner, Badge, Button, Card, Checkbox, Input, Select, Spinner, Textarea, Toggle } from '@kuraykaraaslan/kui-react/ui';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
@@ -99,7 +100,8 @@ export function PageForm({ watch, siteName }: { watch: WatchDetails | null; site
             <Controller control={control} name="respectRobots" render={({ field }) => <Toggle id="respectRobots" label="Respect robots.txt" description="In this file a site says what programs may open" checked={field.value ?? true} onChange={field.onChange} />} />
             <Button type="button" variant={isOpen ? 'outline' : 'primary'} loading={working === 'LOOK'} disabled={working !== null} onClick={() => void lookAt(!hasLearned)}>{look ? 'Look again' : 'Look at the page'}</Button>
             {look?.problem && <AlertBanner variant="warning" title={look.problem.title} message={`${look.problem.detail}${look.isAllowed ? '' : ' You can switch this off above if you may open it.'}`} />}
-            {look && look.feeds.length > 0 && <AlertBanner variant="info" title="This page has a feed" message={`A feed lists new entries exactly, and is lighter for both sides: ${look.feeds.map(({ title, url }) => (title ? `${title} (${url})` : url)).join(', ')}`} />}
+            {look && look.feeds.length > 0 && <AlertBanner variant="info" title="This page has a feed" message="A feed lists new entries exactly, and is lighter for both sides." />}
+            {look && look.feeds.length > 0 && <div className="flex flex-wrap gap-2">{look.feeds.map(({ title, url }) => <Button key={url} as={Link} variant="outline" size="sm" href={`/sources/new?${new URLSearchParams({ kind: 'FEED', url, site: getValues('siteName') ?? '' })}`}>Watch the feed instead: {(title || url).slice(0, 80)}</Button>)}</div>}
           </div>
         </Card>
         {isOpen && (

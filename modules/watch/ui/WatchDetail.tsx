@@ -11,6 +11,8 @@ import { LoadState } from '@/modules/common/ui/LoadState';
 import { Time } from '@/modules/common/ui/Time';
 import { SiteDialog } from '@/modules/site/ui/SiteDialog';
 import { RecentChanges } from '@/modules/page/ui/RecentChanges';
+import { SOURCE_NAMES } from '@/modules/source/source.types';
+import { ValueChart } from '@/modules/source/ui/ValueChart';
 import { REASONS } from '../watch.messages';
 import { rhythmText } from '../watch.rhythm';
 import type { CheckResult, WatchDetails } from '../watch.types';
@@ -92,13 +94,15 @@ export function WatchDetail({ watchId }: { watchId: string }) {
         <DescriptionList columns={2} layout="stacked" items={[
           { label: 'Address', value: <a href={watch.url} target="_blank" rel="noreferrer noopener" className="break-all underline">{watch.url}</a>, copyValue: watch.url, wide: true },
           { label: 'Like this since', value: <Time value={watch.stateSince} /> },
+          { label: 'Kind', value: watch.watchKind === 'HTTP' ? null : watch.watchKind === 'PAGE' ? 'Page' : SOURCE_NAMES[watch.watchKind], hidden: watch.watchKind === 'HTTP' },
           { label: 'Rhythm', value: rhythmText(watch) },
           { label: 'Last check', value: watch.lastCheckAt && <Time value={watch.lastCheckAt} /> },
           { label: 'Next check', value: watch.nextCheckAt && <Time value={watch.nextCheckAt} /> },
           { label: 'Tags', value: site.tags.length > 0 ? <span className="flex flex-wrap gap-1">{site.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</span> : null, hidden: site.tags.length === 0 },
         ]} />
       </Card>
-      {watch.watchKind === 'PAGE' && <RecentChanges watchId={watchId} reloadKey={watch.lastCheckAt} />}
+      {watch.watchKind === 'VALUE' && <ValueChart watchId={watchId} lastCheckAt={watch.lastCheckAt} />}
+      {watch.watchKind !== 'HTTP' && <RecentChanges watchId={watchId} reloadKey={watch.lastCheckAt} />}
       {watch.watchKind === 'HTTP' && points.filter(({ y }) => y !== null).length > 1 && (
         <Card title="Response time">
           <LineChart series={[{ id: 'ms', name: 'All steps', data: points }]} xAxis="time" smooth={false} showLegend={false} yMin={0} yFormat={(value) => `${Math.round(value)} ms`} height={200} ariaLabel="Response time of the last checks" />

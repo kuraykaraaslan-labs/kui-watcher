@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { FetchFailureEnum, FetchMethodEnum } from '@/modules/fetcher/fetcher.types';
 import { PageSettingsSchema } from '@/modules/page/page.types';
+import { SourceKindEnum, SourceSettingsSchema } from '@/modules/source/source.types';
 
-export const WatchKindEnum = z.enum(['HTTP', 'PAGE']);
+export const WatchKindEnum = z.enum(['HTTP', 'PAGE', ...SourceKindEnum.options]);
 export type WatchKind = z.infer<typeof WatchKindEnum>;
 
 /** SUSPECT: it failed, and is being asked again before anything is said. */
@@ -53,6 +54,8 @@ export const SafeWatchSchema = z.object({
   settings: HttpSettingsSchema,
   /** Only of PAGE. */
   page: PageSettingsSchema.nullable(),
+  /** Only of the kinds with exact answers. */
+  source: SourceSettingsSchema.nullable(),
   headerNames: z.array(z.string()),
   isPaused: z.boolean(),
   /** While that one is down, this one does not open an incident of its own. */

@@ -4,7 +4,7 @@ import type { CheckReason } from '@/modules/watch/watch.types';
 import type { PageSettings } from './page.types';
 
 type Page = { siteName: string; watchName: string; url: string };
-type Told = Page & { changeId: string; foundAt: Date; addedText: string; removedText: string; addedWords: number; removedWords: number };
+type Told = Page & { changeId: string; foundAt: Date; addedText: string; removedText: string; addedWords: number; removedWords: number; summary?: string | null };
 const MOST_CHARS = 1_000;
 const MOST_COLLECTED = 30;
 
@@ -25,10 +25,10 @@ const PageMessages = {
   TOO_MANY_PATTERNS: 'There are 100 patterns already. Remove some in the settings of the watch first.',
   FETCHER_AWAY: 'The fetcher does not answer, so nothing can be looked at.',
   changed: (change: Told, { rule, ruleText }: Pick<PageSettings, 'rule' | 'ruleText'>, link: string): Message => {
-    const what = rule === 'CONTAINS' ? `"${cut(ruleText, 60)}" appeared` : rule === 'GONE' ? `"${cut(ruleText, 60)}" is gone` : 'changed';
+    const what = change.summary ?? (rule === 'CONTAINS' ? `"${cut(ruleText, 60)}" appeared` : rule === 'GONE' ? `"${cut(ruleText, 60)}" is gone` : 'changed');
     return {
       kind: 'CHANGE', subject: `${nameOf(change)}: ${what}`,
-      text: text([plainUrl(change.url), marked('New', '+', change.addedText), marked('Gone', '-', change.removedText), `Old and new side by side: ${link}`]),
+      text: text([plainUrl(change.url), marked('New', '+', change.addedText), marked('Gone', '-', change.removedText), `In the panel: ${link}`]),
       data: { changes: [changeData(change, link)] },
     };
   },
@@ -37,7 +37,7 @@ const PageMessages = {
     const list = changes.slice(0, MOST_COLLECTED);
     return {
       kind: 'CHANGE', subject: `${changes.length} ${changes.length === 1 ? 'change' : 'changes'} in ${pages} ${pages === 1 ? 'page' : 'pages'}`,
-      text: text([...list.map((change) => `- ${nameOf(change)} (${wordsOf(change)})\n  ${cut(oneLine(change.addedText || change.removedText), 300)}\n  ${linkOf(change.changeId)}`), ...(changes.length > list.length ? [`And ${changes.length - list.length} more.`] : []), `All changes: ${inbox}`]),
+      text: text([...list.map((change) => `- ${nameOf(change)} (${change.summary ?? wordsOf(change)})\n  ${cut(oneLine(change.addedText || change.removedText), 300)}\n  ${linkOf(change.changeId)}`), ...(changes.length > list.length ? [`And ${changes.length - list.length} more.`] : []), `All changes: ${inbox}`]),
       data: { changes: list.map((change) => changeData(change, linkOf(change.changeId))) },
     };
   },

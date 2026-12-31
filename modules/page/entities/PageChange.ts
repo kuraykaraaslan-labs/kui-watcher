@@ -50,6 +50,10 @@ export class PageChange {
   @Column({ type: 'varchar' })
   removedText: string;
 
+  /** Of the exact kinds: what happened, in a few words. */
+  @Column({ type: 'varchar', nullable: true })
+  summary: string | null;
+
   @Column({ type: 'boolean', default: false })
   isRead: boolean;
 

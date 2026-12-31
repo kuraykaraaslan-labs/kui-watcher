@@ -11,6 +11,7 @@ import { Check } from '@/modules/check/entities/Check';
 import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
 import { FETCH_SECONDS, type FetchAnswer } from '@/modules/fetcher/fetcher.types';
 import IncidentService from '@/modules/incident/incident.service';
+import { digestSource, lookAt, MAPS_MS } from '@/modules/source/source.keeper';
 import { Watch } from './entities/Watch';
 import { advance, AGAIN_SECONDS, judge, PAGE_AGAIN_SECONDS, type Verdict } from './watch.decide';
 import { NO_NETWORK_DETAIL, WATCHER_AWAY_DETAIL } from './watch.messages';
@@ -26,7 +27,7 @@ const LEASE_MS = (FETCH_SECONDS + 7) * 1000 + REFERENCE_MS;
 const LATE_MS = 60_000;
 
 /** For a page the robots.txt is read first. */
-const leaseOf = ({ watchKind }: Watch): number => LEASE_MS + (watchKind === 'PAGE' ? (FETCH_SECONDS + 3) * 1000 : 0);
+const leaseOf = ({ watchKind }: Watch): number => LEASE_MS + (watchKind === 'HTTP' ? 0 : (FETCH_SECONDS + 3) * 1000 + (watchKind === 'SITEMAP' ? MAPS_MS : 0));
 
 type Taken = { watch: Watch; leaseId: string; plannedAt: Date; startedAt: Date };
 
@@ -88,6 +89,16 @@ export class WatchKeeper {
           outcome = await digest(watch, answer, startedAt);
           verdict = outcome.verdict;
         }
+      } else if (watch.source && watch.watchKind !== 'HTTP') {
+        const { source, watchKind, url } = watch;
+        if (source.respectRobots && watchKind !== 'RELEASE' && !await this.robots.allows(url)) verdict = { result: 'FAILED', reason: 'ROBOTS', detail: PageMessages.ROBOTS };
+        else {
+          // While something is being confirmed, "nothing new" would be no answer.
+          const look = await lookAt(watchKind, url, source, watch.pageMemory?.pending ? null : watch.pageMemory, (order) => fetchThroughFetcher(order, this.shutdown));
+          answer = look.answer;
+          outcome = await digestSource(watch, look, startedAt);
+          verdict = outcome.verdict;
+        }
       } else {
         answer = await fetchThroughFetcher(WatchService.order(watch), this.shutdown);
         verdict = judge(answer, watch.settings);
@@ -114,7 +125,7 @@ export class WatchKeeper {
   private async store({ watch, leaseId, plannedAt, startedAt }: Taken, answer: FetchAnswer | null, verdict: Verdict | null, outcome: Outcome | null, whyNot: CheckReason): Promise<void> {
     const { watchId } = watch;
     const now = new Date();
-    const isPage = watch.watchKind === 'PAGE';
+    const isPage = watch.watchKind !== 'HTTP';
     const regular = nextRegular(watch, watchId, watch.plannedAt, now);
     const next = verdict && advance({ state: watch.watchState, streak: watch.streak }, verdict.result, isPage ? PAGE_AGAIN_SECONDS : AGAIN_SECONDS);
     // To confirm a change, to look at a failure again, or not before the other side wants to be asked.

@@ -2,7 +2,6 @@
 
 import { AlertBanner, Badge, Button, DataTable, PageHeader, Select, type TableColumn } from '@kuraykaraaslan/kui-react/ui';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { axiosInstance, errorMessage } from '@/libs/axios';
 import { useApi } from '@/libs/axios/use-api';
@@ -15,9 +14,10 @@ const SHOWN = [{ value: 'UNREAD', label: 'Unread' }, { value: 'ALL', label: 'All
 const NOTHING: Record<Shown, string> = { UNREAD: 'Nothing new.', ALL: 'No page has changed so far.', KEPT: 'Nothing is kept.' };
 
 /** What is new on the pages, the text itself. Strangers wrote it, so it stays text. */
-export function Excerpt({ change }: { change: Pick<PageChangeRow, 'addedText' | 'removedText'> }) {
+export function Excerpt({ change }: { change: Pick<PageChangeRow, 'addedText' | 'removedText' | 'summary'> }) {
   return (
     <div className="max-w-xl space-y-1 text-xs break-words text-text-secondary">
+      {change.summary && <p className="text-text-primary">{change.summary}</p>}
       {change.addedText && <p className="line-clamp-2"><span className="font-medium text-success-fg">New: </span>{change.addedText}</p>}
       {change.removedText && <p className="line-clamp-2"><span className="font-medium text-error-fg">Gone: </span>{change.removedText}</p>}
     </div>
@@ -26,7 +26,7 @@ export function Excerpt({ change }: { change: Pick<PageChangeRow, 'addedText' | 
 
 const COLUMNS: TableColumn<PageChangeRow>[] = [
   {
-    key: 'site', header: 'Page', render: (change) => (
+    key: 'site', header: 'What', render: (change) => (
       <div className="space-y-1">
         <Link href={`/changes/${change.changeId}`} className={`text-text-primary underline-offset-2 hover:underline ${change.isRead ? '' : 'font-semibold'}`}>{change.site.name}: {change.watch.name}</Link>
         <Excerpt change={change} />
@@ -38,19 +38,23 @@ const COLUMNS: TableColumn<PageChangeRow>[] = [
 ];
 
 export function ChangeInbox() {
-  const router = useRouter();
   const [show, setShow] = useState<Shown>('UNREAD');
   const [siteId, setSiteId] = useState('');
   const [version, setVersion] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const { data: watches } = useApi<{ items: WatchListRow[] }>('/watches');
-  const pages = (watches?.items ?? []).filter(({ watchKind }) => watchKind === 'PAGE');
+  const pages = (watches?.items ?? []).filter(({ watchKind }) => watchKind !== 'HTTP');
   const sites = [...new Map(pages.map(({ site }) => [site.siteId, site.name])).entries()].map(([value, label]) => ({ value, label }));
   const act = (work: () => Promise<unknown>): void => { setFailure(null); work().then(() => setVersion((value) => value + 1), (problem: unknown) => setFailure(errorMessage(problem))); };
   const mark = (changeId: string, marks: object): void => act(() => axiosInstance.patch(`/changes/${changeId}`, marks));
   return (
     <div className="space-y-4">
-      <PageHeader title="Changes" actions={[{ label: 'Watch a page', onClick: () => router.push('/pages/new') }]} />
+      <PageHeader title="Changes" />
+      {/* Not the actions of the header: they do not fit beside the title on a phone. */}
+      <div className="flex flex-wrap gap-2">
+        <Button as={Link} href="/pages/new">Watch a page</Button>
+        <Button as={Link} href="/sources/new" variant="outline">Watch a feed, value or file</Button>
+      </div>
       {failure && <AlertBanner variant="error" message={failure} />}
       <div className="flex flex-wrap items-end gap-3">
         <Select id="show" label="Show" options={SHOWN} value={show} onChange={(event) => setShow(event.target.value as Shown)} />

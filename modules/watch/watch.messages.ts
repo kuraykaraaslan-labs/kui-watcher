@@ -37,7 +37,7 @@ export const REASONS: Record<CheckReason, string> = {
   NEEDS_LOGIN: 'Needs a sign-in',
   ALMOST_EMPTY: 'Almost no text',
   PART_MISSING: 'Chosen part missing',
-  NOT_A_PAGE: 'Not a page with text',
+  NOT_A_PAGE: 'Not what was expected',
   ROBOTS: 'robots.txt says no',
   PATTERN: 'Pattern to ignore not usable',
 };

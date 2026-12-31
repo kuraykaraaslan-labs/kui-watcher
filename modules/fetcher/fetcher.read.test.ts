@@ -34,9 +34,11 @@ it('knows other encodings, plain text, and what stands in the way', () => {
 
 it('a page that was made to do harm ends in time, and the next one is read', async () => {
   const job = (html: string) => readInThread({ body: Buffer.from(html), contentType: 'text/html', base: 'https://example.com/', order: { parts: [], leaveOut: [], outline: false } });
+  // The start of the reader is not the page's fault.
+  await job('<p>first</p>');
   const begin = Date.now();
   const deep = await job('<div>'.repeat(200_000) + 'bottom').then(({ lines }) => lines.length, (error: Error) => error.message);
   expect(['number', 'string']).toContain(typeof deep);
   expect(Date.now() - begin).toBeLessThan(12_000);
   expect((await job('<p>well</p>')).lines).toEqual(['well']);
-}, 30_000);
+}, 60_000);

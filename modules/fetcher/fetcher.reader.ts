@@ -1,10 +1,14 @@
 import { Worker } from 'node:worker_threads';
-import type { PageText, ReadOrder } from './fetcher.types';
+import type { Extract, ExtractOrder, PageText, ReadOrder } from './fetcher.types';
 
-export type ReadJob = { body: Uint8Array; contentType: string; base: string; order: ReadOrder };
-type Answer = { page: PageText } | { problem: string };
+type Body = { body: Uint8Array; contentType: string; base: string };
+export type ReadJob = Body & { order: ReadOrder };
+export type ExtractJob = Body & { extract: ExtractOrder };
+type Answer = { isLoaded: true } | { result: unknown } | { problem: string };
 
 const LIMIT_MS = 8_000;
+/** For our own code to load, before a byte of the page is read. A busy or small server needs time for it. */
+const LOAD_MS = 40_000;
 const MEMORY_MB = 256;
 
 let thread: Worker | null = null;
@@ -18,7 +22,7 @@ function openThread(): Worker {
   return thread = worker;
 }
 
-function read(job: ReadJob): Promise<PageText> {
+function work(job: ReadJob | ExtractJob): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const worker = openThread();
     const close = (): void => {
@@ -28,8 +32,13 @@ function read(job: ReadJob): Promise<PageText> {
       worker.on('error', () => undefined);
     };
     const giveUp = (reason: string): void => { close(); thread = null; void worker.terminate(); reject(new Error(reason)); };
-    const timer = setTimeout(() => giveUp(`Reading the page took more than ${LIMIT_MS / 1000} seconds`), LIMIT_MS);
-    worker.on('message', (answer: Answer) => { close(); if ('page' in answer) resolve(answer.page); else reject(new Error(answer.problem)); });
+    let timer = setTimeout(() => giveUp('The reader did not start in time'), LOAD_MS);
+    worker.on('message', (answer: Answer) => {
+      clearTimeout(timer);
+      if ('isLoaded' in answer) { timer = setTimeout(() => giveUp(`Reading the page took more than ${LIMIT_MS / 1000} seconds`), LIMIT_MS); return; }
+      close();
+      if ('result' in answer) resolve(answer.result); else reject(new Error(answer.problem));
+    });
     worker.on('error', (error: Error & { code?: string }) => giveUp(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'Reading the page took too much memory' : error.message.slice(0, 300)));
     worker.on('exit', () => giveUp('Reading the page ended too early'));
     worker.postMessage(job);
@@ -37,8 +46,10 @@ function read(job: ReadJob): Promise<PageText> {
 }
 
 /** One page after another. A page that takes too long costs the thread, not the process. */
-export function readInThread(job: ReadJob): Promise<PageText> {
-  const work = last.then(() => read(job));
-  last = work.catch(() => undefined);
-  return work;
+function inTurn(job: ReadJob | ExtractJob): Promise<unknown> {
+  const result = last.then(() => work(job));
+  last = result.catch(() => undefined);
+  return result;
 }
+export const readInThread = (job: ReadJob): Promise<PageText> => inTurn(job) as Promise<PageText>;
+export const extractInThread = (job: Body, extract: ExtractOrder): Promise<Extract> => inTurn({ ...job, extract }) as Promise<Extract>;

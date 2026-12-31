@@ -16,7 +16,7 @@ import { PageChange } from './entities/PageChange';
 import { PageSnapshot } from './entities/PageSnapshot';
 import PageMessages from './page.messages';
 import { PatternError, withoutNoise } from './page.noise';
-import { PageMemorySchema, type PageMemory, type PageTell } from './page.types';
+import { PageMemorySchema, type PageMemory, type PageSettings, type PageTell } from './page.types';
 
 /** A page that was loaded by half, or a test with some of the visitors, looks different a minute later. */
 export const CONFIRM_SECONDS = 60;
@@ -24,7 +24,7 @@ const KEEP_SNAPSHOTS = 50;
 const KEEP_CHANGES_DAYS = 365;
 
 export const linkOf = (path: string): string => `${serverEnv().PANEL_URL.replace(/\/$/, '')}${path}`;
-const packed = (lines: string[]): Promise<Buffer> => promisify(gzip)(lines.join('\n'));
+export const packed = (lines: string[]): Promise<Buffer> => promisify(gzip)(lines.join('\n'));
 /** The lines of a text that is kept, or null if it is not there any more. */
 export async function snapshotLines(snapshotId: string | null): Promise<string[] | null> {
   const row = snapshotId && await (await systemRepository(PageSnapshot)).findOneBy({ snapshotId });
@@ -33,6 +33,30 @@ export async function snapshotLines(snapshotId: string | null): Promise<string[]
 
 /** What a look at a page means. `apply` writes it down, in the transaction that also stores the check. */
 export type Outcome = { verdict: Verdict; againSeconds: number | null; apply: (manager: EntityManager) => Promise<void> };
+
+export async function keepSnapshot(manager: EntityManager, watchId: string, text: Buffer, takenAt: Date): Promise<string> {
+  const snapshotId = randomUUID();
+  await manager.insert(PageSnapshot, { snapshotId, watchId, takenAt, text });
+  return snapshotId;
+}
+
+type Found = Pick<PageChange, 'addedText' | 'removedText' | 'addedWords' | 'removedWords'> & Partial<Pick<PageChange, 'beforeId' | 'afterId' | 'summary'>>;
+/** Into the inbox, and as a message if it is wanted at once. */
+export async function report(manager: EntityManager, watch: Watch, found: Found, tell: PageTell, rule: Pick<PageSettings, 'rule' | 'ruleText'>, now: Date): Promise<void> {
+  const change = { changeId: randomUUID(), watchId: watch.watchId, foundAt: now, beforeId: null, afterId: null, summary: null, toldAt: tell === 'NOW' ? now : null, ...found };
+  await manager.insert(PageChange, change);
+  if (tell !== 'NOW') return;
+  const { name: siteName } = await manager.findOneByOrFail(Site, { siteId: watch.siteId });
+  const channels = (await ChannelService.forWatches(manager, [watch.watchId])).map(({ channel }) => channel);
+  await ChannelService.queue(manager, channels, PageMessages.changed({ ...change, siteName, watchName: watch.name, url: watch.url }, rule, linkOf(`/changes/${change.changeId}`)), null, now);
+}
+
+/** The newest ones stay, and those of changes that the owner keeps. */
+export async function tidySnapshots(manager: EntityManager, watchId: string, baseId: string): Promise<void> {
+  await manager.query(
+    `DELETE FROM "page_snapshot" s WHERE "watchId" = $1 AND "snapshotId" <> $2 AND NOT EXISTS (SELECT 1 FROM "page_change" c WHERE c."isKept" AND s."snapshotId" IN (c."beforeId", c."afterId"))
+     AND "snapshotId" NOT IN (SELECT "snapshotId" FROM "page_snapshot" WHERE "watchId" = $1 ORDER BY "takenAt" DESC LIMIT $3)`, [watchId, baseId, KEEP_SNAPSHOTS]);
+}
 
 /** Everything that takes time is done here, outside of a transaction. */
 export async function digest(watch: Watch, answer: FetchAnswer, now: Date): Promise<Outcome> {
@@ -47,11 +71,7 @@ export async function digest(watch: Watch, answer: FetchAnswer, now: Date): Prom
 
   const remember = (manager: EntityManager, change: Partial<PageMemory>) => manager.update(Watch, { watchId }, { pageMemory: { ...memory, ...change } });
   const forget = async (manager: EntityManager): Promise<void> => { if (memory.pendingId) await manager.delete(PageSnapshot, { snapshotId: memory.pendingId }); };
-  const keep = async (manager: EntityManager, text: Buffer): Promise<string> => {
-    const snapshotId = randomUUID();
-    await manager.insert(PageSnapshot, { snapshotId, watchId, takenAt: now, text });
-    return snapshotId;
-  };
+  const keep = (manager: EntityManager, text: Buffer): Promise<string> => keepSnapshot(manager, watchId, text, now);
   /** With these the other side can say next time that nothing changed. */
   const marks = { etag: answer.headers.etag ?? null, lastModified: answer.headers['last-modified'] ?? null };
   const calm = { pendingId: null, looks: 0 };
@@ -90,20 +110,9 @@ export async function digest(watch: Watch, answer: FetchAnswer, now: Date): Prom
       await forget(manager);
       if (isWaiting) { await remember(manager, done); return; }
       const afterId = await keep(manager, text);
-      if (wanted) {
-        const { addedWords, removedWords } = comparison;
-        const change = { changeId: randomUUID(), watchId, foundAt: now, beforeId: memory.baseId, afterId, addedWords, removedWords, addedText, removedText, toldAt: settings.tell === 'NOW' ? now : null };
-        await manager.insert(PageChange, change);
-        if (settings.tell === 'NOW') {
-          const { name: siteName } = await manager.findOneByOrFail(Site, { siteId: watch.siteId });
-          const channels = (await ChannelService.forWatches(manager, [watchId])).map(({ channel }) => channel);
-          await ChannelService.queue(manager, channels, PageMessages.changed({ ...change, siteName, watchName: watch.name, url: watch.url }, settings, linkOf(`/changes/${change.changeId}`)), null, now);
-        }
-      }
+      if (wanted) await report(manager, watch, { beforeId: memory.baseId, afterId, addedWords: comparison.addedWords, removedWords: comparison.removedWords, addedText, removedText }, settings.tell, settings, now);
       await remember(manager, { ...done, baseId: afterId });
-      await manager.query(
-        `DELETE FROM "page_snapshot" s WHERE "watchId" = $1 AND "snapshotId" <> $2 AND NOT EXISTS (SELECT 1 FROM "page_change" c WHERE c."isKept" AND s."snapshotId" IN (c."beforeId", c."afterId"))
-         AND "snapshotId" NOT IN (SELECT "snapshotId" FROM "page_snapshot" WHERE "watchId" = $1 ORDER BY "takenAt" DESC LIMIT $3)`, [watchId, afterId, KEEP_SNAPSHOTS]);
+      await tidySnapshots(manager, watchId, afterId);
     },
   };
 }
@@ -127,7 +136,7 @@ function dueBefore(tell: PageTell, now: Date): Date {
 export async function tellCollected(now = new Date()): Promise<void> {
   await (await systemDataSource()).transaction(async (manager) => {
     const waiting = await manager.find(PageChange, { where: { toldAt: IsNull() }, relations: { watch: { site: true } }, order: { foundAt: 'ASC' }, take: 1_000 });
-    const due = waiting.filter(({ foundAt, watch }) => foundAt < dueBefore(watch.page?.tell ?? 'NOW', now));
+    const due = waiting.filter(({ foundAt, watch }) => foundAt < dueBefore((watch.page ?? watch.source)?.tell ?? 'NOW', now));
     if (due.length === 0) return;
     for (const { channel, watchIds } of await ChannelService.forWatches(manager, [...new Set(due.map(({ watchId }) => watchId))])) {
       const changes = due.filter(({ watchId }) => watchIds.includes(watchId)).map((change) => ({ ...change, siteName: change.watch.site.name, watchName: change.watch.name, url: change.watch.url }));
@@ -139,4 +148,5 @@ export async function tellCollected(now = new Date()): Promise<void> {
 
 export async function tidyChanges(): Promise<void> {
   await (await systemDataSource()).query(`DELETE FROM "page_change" WHERE NOT "isKept" AND "foundAt" < now() - make_interval(days => $1)`, [KEEP_CHANGES_DAYS]);
+  await (await systemDataSource()).query(`DELETE FROM "watch_value" WHERE "at" < now() - interval '2 years'`);
 }

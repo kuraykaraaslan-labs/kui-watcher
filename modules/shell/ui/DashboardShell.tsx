@@ -29,7 +29,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const { data: changes } = useApi<{ unread: number }>('/changes?limit=1', CHANGES_REFRESH_MS);
   const items = NAV_ITEMS.map((item) => (item.id === '/changes' ? { ...item, badge: changes?.unread ?? 0 } : item));
   // The page of a watch belongs to the list of sites.
-  const place = pathname.startsWith('/watches/') || pathname.startsWith('/pages/') ? '/sites' : pathname;
+  const place = pathname.startsWith('/watches/') || pathname.startsWith('/pages/') || pathname.startsWith('/sources/') ? '/sites' : pathname;
   const active = NAV_ITEMS.find(({ id }) => (id === '/' ? place === '/' : place === id || place.startsWith(`${id}/`)));
 
   return (

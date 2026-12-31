@@ -1,6 +1,7 @@
 import { Check as Constraint, Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { Site } from '@/modules/site/entities/Site';
 import type { PageMemory, PageSettings } from '@/modules/page/page.types';
+import type { SourceSettings } from '@/modules/source/source.types';
 import type { CheckReason, HttpSettings, Sample, WatchKind, WatchState } from '../watch.types';
 
 /** One question about a site: what is wanted, when, and how it stands. */
@@ -37,6 +38,10 @@ export class Watch {
   /** Only of PAGE: what is wanted of it, and what the looks before found. */
   @Column({ type: 'jsonb', nullable: true })
   page: PageSettings | null;
+
+  /** Only of the kinds with exact answers: FEED, SITEMAP, VALUE, FILE, RELEASE. */
+  @Column({ type: 'jsonb', nullable: true })
+  source: SourceSettings | null;
 
   @Column({ type: 'jsonb', nullable: true })
   pageMemory: PageMemory | null;

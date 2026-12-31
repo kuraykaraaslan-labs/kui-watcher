@@ -56,16 +56,16 @@ export function ChangeDetail({ changeId }: { changeId: string }) {
     <div className="space-y-4">
       <PageHeader title={site.name} subtitle={watch.name} badge={isKept ? <Badge variant="success">Kept</Badge> : undefined} />
       <div className="flex flex-wrap gap-2">
-        <Button as="a" href={watch.url} target="_blank" rel="noreferrer noopener">Open the page</Button>
+        <Button as="a" href={watch.url} target="_blank" rel="noreferrer noopener">{watch.watchKind === 'PAGE' ? 'Open the page' : 'Open the address'}</Button>
         <Button variant="outline" onClick={() => act(() => axiosInstance.patch(path, { isKept: !isKept }), isKept ? 'It is no longer kept.' : 'It is kept, with both texts.')}>{isKept ? 'Do not keep' : 'Keep'}</Button>
         <Button as={Link} href={`/watches/${change.watchId}`} variant="outline">Watch</Button>
       </div>
       {message && <AlertBanner variant={message.variant} message={message.text} />}
       <Card title="What changed">
-        <p className="mb-3 text-sm text-text-secondary"><Time value={change.foundAt} />: {change.addedWords} words new, {change.removedWords} gone</p>
+        <p className="mb-3 text-sm text-text-secondary"><Time value={change.foundAt} />: {change.summary ?? `${change.addedWords} words new, ${change.removedWords} gone`}</p>
         {rows === null && (
           <div className="space-y-3 text-sm">
-            <p className="text-text-secondary">The whole texts are not kept any more. This is the beginning of what changed.</p>
+            {watch.watchKind === 'PAGE' && <p className="text-text-secondary">The whole texts are not kept any more. This is the beginning of what changed.</p>}
             {change.removedText && <p className="border-l-4 border-error px-3 break-words whitespace-pre-line text-text-primary">{change.removedText}</p>}
             {change.addedText && <p className="border-l-4 border-success px-3 break-words whitespace-pre-line text-text-primary">{change.addedText}</p>}
           </div>

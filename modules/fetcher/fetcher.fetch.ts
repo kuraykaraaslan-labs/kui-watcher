@@ -5,9 +5,9 @@ import { pipeline, type Readable } from 'node:stream';
 import { connect as connectTls } from 'node:tls';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import type { Guard } from './fetcher.guard';
-import { readInThread } from './fetcher.reader';
+import { extractInThread, readInThread } from './fetcher.reader';
 import {
-  FETCH_SECONDS, FetchOrderSchema, MAX_BODY_BYTES, MAX_REDIRECTS, type FetchAnswer, type FetchFailure, type FetchMethod, type FetchOrder, type FetchStep,
+  FETCH_SECONDS, FetchOrderSchema, MAX_REDIRECTS, type FetchAnswer, type FetchFailure, type FetchMethod, type FetchOrder, type FetchStep,
 } from './fetcher.types';
 
 const USER_AGENT = 'kui-watcher/0.1';
@@ -86,14 +86,14 @@ function unpacked(response: IncomingMessage): Readable {
   return unpack ? pipeline(response, unpack, () => undefined) : response;
 }
 
-async function readBody(response: IncomingMessage): Promise<{ body: Buffer; isCut: boolean }> {
+async function readBody(response: IncomingMessage, most: number): Promise<{ body: Buffer; isCut: boolean }> {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const part of unpacked(response) as AsyncIterable<Buffer>) {
-    parts.push(part.subarray(0, MAX_BODY_BYTES - size));
+    parts.push(part.subarray(0, most - size));
     size += part.length;
     // Leaving the loop also ends the connection.
-    if (size > MAX_BODY_BYTES) return { body: Buffer.concat(parts), isCut: true };
+    if (size > most) return { body: Buffer.concat(parts), isCut: true };
   }
   return { body: Buffer.concat(parts), isCut: false };
 }
@@ -141,7 +141,7 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
     const from = performance.now();
     try { return await work; } finally { spent[part] = (spent[part] ?? 0) + performance.now() - from; }
   }
-  const answer: Omit<FetchAnswer, 'steps' | 'failure'> = { url: order.url, redirects: 0, address: null, status: null, headers: {}, text: '', page: null, size: 0, isCut: false, found: order.find.map(() => false) };
+  const answer: Omit<FetchAnswer, 'steps' | 'failure'> = { url: order.url, redirects: 0, address: null, status: null, headers: {}, text: '', page: null, extract: null, extractProblem: null, size: 0, isCut: false, found: order.find.map(() => false) };
   let step: FetchStep = 'NAME';
   let failure: FetchAnswer['failure'] = null;
   let socket: Socket | undefined;
@@ -195,12 +195,17 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
       }
 
       step = 'BODY';
-      const { body: content, isCut } = await readBody(response);
+      const { body: content, isCut } = await readBody(response, order.maxBytes);
       const text = textOf(content, response.headers['content-type']);
       Object.assign(answer, { size: content.length, isCut, found: order.find.map((part) => text.includes(part)), text: text.slice(0, order.keepBytes) });
       const contentType = response.headers['content-type'] ?? 'text/html';
       if (order.read && /^\s*(text\/(html|plain)|application\/xhtml\+xml)/i.test(contentType)) {
         answer.page = await readInThread({ body: content, contentType, base: url.href, order: order.read }).catch((error: Error) => { throw new FetchError('BAD_ANSWER', error.message); });
+      }
+      if (order.extract && status >= 200 && status <= 299) {
+        const job = { body: content, contentType: response.headers['content-type'] ?? '', base: url.href };
+        if (isCut) answer.extractProblem = `It is larger than ${Math.floor(order.maxBytes / 1024 / 1024)} MB`;
+        else await extractInThread(job, order.extract).then((extract) => { answer.extract = extract; }, (error: Error) => { answer.extractProblem = error.message; });
       }
       break;
     }

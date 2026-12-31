@@ -34,6 +34,11 @@ export const PageMemorySchema = z.object({
   settledHash: z.string().nullable().default(null),
   etag: z.string().nullable().default(null),
   lastModified: z.string().nullable().default(null),
+  /** Of the exact kinds: the value or version that was told or seen last, and one that is not believed yet. */
+  text: z.string().nullable().default(null),
+  number: z.number().nullable().default(null),
+  isOver: z.boolean().default(false),
+  pending: z.string().nullable().default(null),
 });
 export type PageMemory = z.infer<typeof PageMemorySchema>;
 
@@ -46,11 +51,13 @@ export const SafePageChangeSchema = z.object({
   removedWords: z.number().int(),
   addedText: z.string(),
   removedText: z.string(),
+  /** Of the exact kinds: what happened, in a few words. */
+  summary: z.string().nullable(),
   isRead: z.boolean(),
   isKept: z.boolean(),
 });
 export type SafePageChange = z.infer<typeof SafePageChangeSchema>;
-type Of = { site: { siteId: string; name: string }; watch: { name: string; url: string } };
+type Of = { site: { siteId: string; name: string }; watch: { name: string; url: string; watchKind: string } };
 export type PageChangeRow = Omit<SafePageChange, 'foundAt'> & { foundAt: string } & Of;
 
 export type ChangeRow =

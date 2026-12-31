@@ -9,7 +9,7 @@ export const MIN_PAGE_SECONDS = 300;
 export const DEFAULT_PAGE_SECONDS = 21_600;
 
 /** One per line, as in the form, or a list. */
-const lines = (most: number, length: number) => z.union([z.string().transform((text) => text.split('\n')), z.array(z.string())])
+export const lines = (most: number, length: number) => z.union([z.string().transform((text) => text.split('\n')), z.array(z.string())])
   .transform((list) => [...new Set(list.map((line) => line.trim()).filter(Boolean))]).pipe(z.array(z.string().max(length, `Use at most ${length} letters`)).max(most, `Use at most ${most}`));
 
 export function isPattern(text: string): boolean {
@@ -26,7 +26,7 @@ const ReadingSchema = z.object({
 });
 
 /** Two times in a row that are too close, among the next ones. */
-function isTooOften(schedule: string, timeZone: string): boolean {
+export function isTooOften(schedule: string, timeZone: string): boolean {
   let last = nextTime(schedule, timeZone, new Date());
   for (let i = 0; i < 60; i++) {
     const next = nextTime(schedule, timeZone, last);
