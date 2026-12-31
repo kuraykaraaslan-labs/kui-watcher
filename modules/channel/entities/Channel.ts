@@ -23,6 +23,10 @@ export class Channel {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
+  /** Many messages in a short time are collected: see channel.slowdown. */
+  @Column({ type: 'boolean', default: true })
+  isSlowed: boolean;
+
   /** If one does not work, the next one by this number takes over. */
   @Column({ type: 'int', default: 1 })
   position: number;

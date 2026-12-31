@@ -18,6 +18,29 @@ export const FetchFailureEnum = z.enum([
 ]);
 export type FetchFailure = z.infer<typeof FetchFailureEnum>;
 
+/** Reads an HTML page as lines of text. */
+export const ReadOrderSchema = z.object({
+  /** CSS selectors. Empty: everything but the frame of the page. */
+  parts: z.array(z.string().max(500)).max(20).default([]),
+  leaveOut: z.array(z.string().max(500)).max(50).default([]),
+  /** Also names the parts that could be chosen. */
+  outline: z.boolean().default(false),
+});
+export type ReadOrder = z.output<typeof ReadOrderSchema>;
+export const PagePartSchema = z.object({ selector: z.string(), chars: z.number().int(), sample: z.string() });
+export type PagePart = z.infer<typeof PagePartSchema>;
+export const PageTextSchema = z.object({
+  title: z.string(),
+  lines: z.array(z.string()),
+  /** None of the chosen parts is there any more. */
+  isMissing: z.boolean(),
+  hasCaptcha: z.boolean(),
+  hasPassword: z.boolean(),
+  feeds: z.array(z.object({ url: z.string(), title: z.string() })),
+  outline: z.array(PagePartSchema).default([]),
+});
+export type PageText = z.infer<typeof PageTextSchema>;
+
 /** What the worker asks for. */
 export const FetchOrderSchema = z.object({
   url: z.string().max(4_000),
@@ -29,6 +52,7 @@ export const FetchOrderSchema = z.object({
   followRedirects: z.boolean().default(true),
   /** Looked for in the answer here, so that whole pages need not leave this process. */
   find: z.array(z.string().max(1_000)).max(10).default([]),
+  read: ReadOrderSchema.optional(),
   keepBytes: z.number().int().min(0).max(MAX_BODY_BYTES).default(2_048),
 });
 export type FetchOrder = z.input<typeof FetchOrderSchema>;
@@ -49,6 +73,8 @@ export const FetchAnswerSchema = z.object({
   found: z.array(z.boolean()),
   /** Milliseconds, over all redirects together. Null: this step was not reached, or not needed. */
   steps: z.object({ name: ms.nullable(), connect: ms.nullable(), tls: ms.nullable(), firstByte: ms.nullable(), total: ms }),
+  /** Only if it was asked for, and is a text. */
+  page: PageTextSchema.nullable().default(null),
   failure: z.object({ reason: FetchFailureEnum, step: FetchStepEnum, detail: z.string() }).nullable(),
 });
 export type FetchAnswer = z.infer<typeof FetchAnswerSchema>;

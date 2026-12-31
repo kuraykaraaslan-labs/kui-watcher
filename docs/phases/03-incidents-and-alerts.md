@@ -10,6 +10,7 @@
 - [x] Planned maintenance, once or repeated.
 - [x] A message that could not be sent is tried again, then sent through the next channel, and the failure is shown.
 - [x] The own network is checked before anything is called down.
+- [x] A channel is slowed down when there are many messages, so that a site that goes up and down all day does not flood anybody.
 
 **Done when**
 - [x] A site is stopped for real: the message arrives within 90 seconds at an interval of one minute, and one more at the end.
@@ -30,3 +31,6 @@
   published package, since its public documentation did not show it.
 - "The mail server is stopped" and "ten sites" are tests that run with real processes. The five minutes without a network and the
   90 seconds were run once in real time, with references and sites that hang or refuse.
+- **Slowdown:** the first four messages within six hours go at once. Then the pauses grow: 5, 10, 20, 40, 60 minutes, and what
+  comes meanwhile is one message. A site that was not told as down within these hours waits two minutes at most. No telephone rings for
+  something that is well again. It can be switched off for each channel.

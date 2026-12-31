@@ -28,7 +28,9 @@ export function judge(answer: FetchAnswer, settings: HttpSettings): Verdict {
 }
 
 /** Looked at again 10 and 20 seconds after the first failure. */
-const AGAIN_SECONDS = [10, 10];
+export const AGAIN_SECONDS = [10, 10];
+/** A page of others may be away for a while without anybody having to know. */
+export const PAGE_AGAIN_SECONDS = [300, 1_800];
 /** So many in a row make a watch slow, or quick again. One slow answer says nothing. */
 const SLOW_IN_A_ROW = 3;
 
@@ -39,15 +41,15 @@ export type Standing = {
 };
 
 /** `againSeconds`: look again so soon, instead of at the regular time. */
-export function advance({ state, streak }: Standing, result: Verdict['result']): Standing & { againSeconds: number | null } {
+export function advance({ state, streak }: Standing, result: Verdict['result'], again: readonly number[] = AGAIN_SECONDS): Standing & { againSeconds: number | null } {
   if (result === 'FAILED') {
     if (state === 'DOWN') return { state, streak: 0, againSeconds: null };
     const failures = state === 'SUSPECT' ? streak + 1 : 1;
-    const againSeconds = AGAIN_SECONDS[failures - 1] ?? null;
+    const againSeconds = again[failures - 1] ?? null;
     return againSeconds === null ? { state: 'DOWN', streak: 0, againSeconds } : { state: 'SUSPECT', streak: failures, againSeconds };
   }
   // Two successes are asked for, because a service that is starting often answers once and fails again.
-  if (state === 'DOWN' && streak === 0) return { state, streak: 1, againSeconds: AGAIN_SECONDS[0]! };
+  if (state === 'DOWN' && streak === 0) return { state, streak: 1, againSeconds: again[0]! };
   const isSlow = result === 'SLOW';
   if (state === 'SLOW') {
     const quick = isSlow ? 0 : streak + 1;

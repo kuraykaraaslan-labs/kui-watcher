@@ -1,5 +1,6 @@
 import { Check as Constraint, Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { Site } from '@/modules/site/entities/Site';
+import type { PageMemory, PageSettings } from '@/modules/page/page.types';
 import type { CheckReason, HttpSettings, Sample, WatchKind, WatchState } from '../watch.types';
 
 /** One question about a site: what is wanted, when, and how it stands. */
@@ -32,6 +33,13 @@ export class Watch {
 
   @Column({ type: 'jsonb' })
   settings: HttpSettings;
+
+  /** Only of PAGE: what is wanted of it, and what the looks before found. */
+  @Column({ type: 'jsonb', nullable: true })
+  page: PageSettings | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  pageMemory: PageMemory | null;
 
   /** Names of the headers, to show; the values are encrypted in `headers`. */
   @Column({ type: 'varchar', array: true, default: () => `'{}'` })

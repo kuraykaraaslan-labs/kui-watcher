@@ -28,6 +28,7 @@ export const SafeChannelSchema = z.object({
   /** What may be shown again: neither the secret nor a full address. */
   settings: ChannelTargetSchema.omit({ url: true, secret: true }),
   isActive: z.boolean(),
+  isSlowed: z.boolean(),
   position: z.number().int(),
   tags: z.array(z.string()),
   remindMinutes: z.number().int().nullable(),
@@ -50,9 +51,10 @@ export const TelegramChatSchema = z.object({ id: z.string(), name: z.string() })
 export type TelegramChat = z.infer<typeof TelegramChatSchema>;
 export type ChannelRow = Omit<SafeChannel, 'lastSentAt' | 'lastErrorAt'> & { lastSentAt: string | null; lastErrorAt: string | null };
 
-export const DeliveryKindEnum = z.enum(['DOWN', 'UP', 'REMINDER', 'SLOW', 'TEST']);
+export const DeliveryKindEnum = z.enum(['DOWN', 'UP', 'REMINDER', 'SLOW', 'TEST', 'CHANGE', 'UNREADABLE', 'READABLE']);
 export type DeliveryKind = z.infer<typeof DeliveryKindEnum>;
-export const DeliveryStatusEnum = z.enum(['WAITING', 'SENT', 'FAILED']);
+/** COLLECTED: it went out as a part of a later message, because there were many. */
+export const DeliveryStatusEnum = z.enum(['WAITING', 'SENT', 'FAILED', 'COLLECTED']);
 export type DeliveryStatus = z.infer<typeof DeliveryStatusEnum>;
 
 /** `data` goes to webhooks beside the text. */

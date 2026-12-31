@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { ChannelDTO, type ChannelForm } from '@/modules/channel/channel.dto';
 import ChannelService from '@/modules/channel/channel.service';
+import { DeliveryKeeper } from '@/modules/channel/delivery.keeper';
 import { Channel } from '@/modules/channel/entities/Channel';
 import { Delivery } from '@/modules/channel/entities/Delivery';
 import { Incident } from '@/modules/incident/entities/Incident';
@@ -240,3 +241,29 @@ it('waits longer for a watch on the same server than for another one', async () 
   await IncidentService.round(new Date(begin + 13_000));
   expect(await kinds()).toEqual(['DOWN']);
 });
+
+it('many messages in a short time are slowed down and collected, but a new failure is told within two minutes', async () => {
+  const mails = await startMailServer();
+  const { channelId } = await addChannel();
+  const now = Date.now();
+  const at = (minute: number) => new Date(now + minute * 60_000);
+  const keeper = new DeliveryKeeper();
+  const tell = async (kind: 'DOWN' | 'UP', site: string, minute: number) => {
+    const manager = (await systemDataSource()).manager;
+    await ChannelService.queue(manager, await manager.findBy(Channel, { channelId }), { kind, subject: `${site} ${kind}`, text: 'x', data: { watches: [{ site }] } }, null, at(minute));
+  };
+  // The keeper notes the real time of sending, so it is moved to the clock of this story.
+  const run = async (minute: number) => { const before = mails.length; await keeper.round(at(minute)); await keeper.settled(); if (mails.length > before) await (await systemRepository(Delivery)).query(`UPDATE "delivery" SET "sentAt" = $1 WHERE "sentAt" BETWEEN now() - interval '10 seconds' AND now() + interval '10 seconds' AND $2`, [at(minute), true]); return mails.length; };
+  for (const [index, kind] of (['DOWN', 'UP', 'DOWN', 'UP'] as const).entries()) { await tell(kind, 'a', index); expect(await run(index)).toBe(index + 1); }
+  await tell('DOWN', 'a', 4); await tell('UP', 'a', 4.5);
+  expect([await run(5), await run(7.9)]).toEqual([4, 4]);
+  expect(await run(9)).toBe(5);
+  expect(mails.at(-1)).toMatchObject({ subject: '2 messages: a UP' });
+  await tell('DOWN', 'a', 9.5);
+  expect(await run(10)).toBe(5);
+  await tell('DOWN', 'b', 10.1);
+  expect(await run(10.6)).toBe(5);
+  expect(await run(11.2)).toBe(6);
+  expect(mails.at(-1)!.subject).toBe('2 messages: b DOWN');
+  expect((await deliveries()).filter(({ deliveryStatus }) => deliveryStatus === 'WAITING')).toEqual([]);
+}, 30_000);

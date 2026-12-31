@@ -8,6 +8,7 @@ const WatchMessages = {
   NOT_FOUND: 'This watch no longer exists.',
   IS_PAUSED: 'This watch is paused. Let it go on first.',
   FETCHER_AWAY: 'The fetcher does not answer, so nothing can be tried.',
+  WRONG_KIND: 'This watch is of another kind.',
   RING: 'A watch cannot depend on itself, also not through others.',
   VALUE_MISSING: 'A header without a value was not stored before. Enter its value.',
   OTHER_HOST: 'The address leads to another server now. Enter the values of the headers again, so that they are not sent there by mistake.',
@@ -32,6 +33,13 @@ export const REASONS: Record<CheckReason, string> = {
   WATCHER_AWAY: 'Watcher was away',
   FETCHER_AWAY: 'Fetcher was away',
   NO_NETWORK: 'Own network was away',
+  BLOCKED: 'Not let in',
+  NEEDS_LOGIN: 'Needs a sign-in',
+  ALMOST_EMPTY: 'Almost no text',
+  PART_MISSING: 'Chosen part missing',
+  NOT_A_PAGE: 'Not a page with text',
+  ROBOTS: 'robots.txt says no',
+  PATTERN: 'Pattern to ignore not usable',
 };
 
 export default WatchMessages;

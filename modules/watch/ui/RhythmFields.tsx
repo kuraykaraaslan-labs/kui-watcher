@@ -23,11 +23,12 @@ export function upcoming(schedule: string, timeZone: string, now = new Date()): 
 }
 
 /** Inside a FormProvider whose form has these fields. */
-export function RhythmFields() {
+export function RhythmFields({ minSeconds = 0 }: { minSeconds?: number }) {
   const { register, control, formState: { errors } } = useFormContext<RhythmForm>();
   const [rhythm, intervalSeconds, schedule = '', timeZone = 'UTC'] = useWatch({ control, name: ['rhythm', 'intervalSeconds', 'schedule', 'timeZone'] });
   const own = Number(intervalSeconds);
   const choices = INTERVALS.includes(own) || !own ? INTERVALS : [...INTERVALS, own].sort((a, b) => a - b);
+  const allowed = choices.filter((seconds) => seconds >= minSeconds);
   const next = rhythm === 'TIMES' ? upcoming(schedule, timeZone) : null;
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -40,7 +41,7 @@ export function RhythmFields() {
           )} />
         </>
       ) : (
-        <Select id="intervalSeconds" label="Interval" options={choices.map((seconds) => ({ value: String(seconds), label: textOf(seconds) }))} error={errors.intervalSeconds?.message} {...register('intervalSeconds')} />
+        <Select id="intervalSeconds" label="Interval" options={allowed.map((seconds) => ({ value: String(seconds), label: textOf(seconds) }))} error={errors.intervalSeconds?.message} {...register('intervalSeconds')} />
       )}
     </div>
   );

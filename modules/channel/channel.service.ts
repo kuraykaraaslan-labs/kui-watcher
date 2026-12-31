@@ -1,11 +1,13 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import type { EntityManager } from 'typeorm';
+import { In, type EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { decryptSecret, encryptSecret, randomToken } from '@/libs/crypto';
 import { serverEnv } from '@/libs/env.server';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
+import { concerns } from '@/modules/maintenance/maintenance.window';
+import { Watch } from '@/modules/watch/entities/Watch';
 import type { ChannelInput } from './channel.dto';
 import ChannelMessages from './channel.messages';
 import { quietUntil } from './channel.quiet';
@@ -77,6 +79,14 @@ export default class ChannelService {
     return telegramChats(token).catch((error: Error) => { throw new AppError(error.message.slice(0, 300), 502); });
   }
 
+  /** Those that the watches name, and for the others those whose tags fit. */
+  static async forWatches(manager: EntityManager, watchIds: string[]): Promise<{ channel: Channel; watchIds: string[] }[]> {
+    const watches = await manager.find(Watch, { where: { watchId: In(watchIds) }, relations: { site: true } });
+    const channels = await manager.find(Channel, { where: { isActive: true }, order: { position: 'ASC' } });
+    const takenBy = ({ channelId, tags }: Channel) => watches.filter(({ channelIds, site }) => (channelIds ? channelIds.includes(channelId) : concerns(tags, site.tags))).map(({ watchId }) => watchId);
+    return channels.map((channel) => ({ channel, watchIds: takenBy(channel) })).filter((entry) => entry.watchIds.length > 0);
+  }
+
   /** Writes a message down for each channel; the worker sends it. Quiet hours hold back everything but "down". */
   static async queue(manager: EntityManager, channels: Channel[], message: Message, incidentId: string | null, now: Date, messageId: string = randomUUID(), isFallback = false): Promise<void> {
     const takers = channels.filter(({ channelKind }) => takes(channelKind, message.kind));
@@ -95,9 +105,9 @@ export default class ChannelService {
     await (await systemRepository(Channel)).update({ channelId }, { lastError: error.slice(0, 500), lastErrorAt: new Date() });
   }
 
-  private static columns(channelId: string, { name, channelKind, isActive, position, tags, remindMinutes, quietFrom, quietTo, timeZone }: ChannelInput, target: ChannelTarget) {
+  private static columns(channelId: string, { name, channelKind, isActive, isSlowed, position, tags, remindMinutes, quietFrom, quietTo, timeZone }: ChannelInput, target: ChannelTarget) {
     if (CHANNEL_NEEDS[channelKind].some((field) => target[field].length === 0)) throw new AppError(ChannelMessages.TARGET_MISSING, 400);
-    return { name, channelKind, isActive, position, tags, remindMinutes, quietFrom, quietTo, timeZone, shown: shownOf(target), target: encryptSecret(JSON.stringify(target), contextOf(channelId)) };
+    return { name, channelKind, isActive, isSlowed, position, tags, remindMinutes, quietFrom, quietTo, timeZone, shown: shownOf(target), target: encryptSecret(JSON.stringify(target), contextOf(channelId)) };
   }
 
   private static async find(manager: EntityManager, channelId: string): Promise<Channel> {

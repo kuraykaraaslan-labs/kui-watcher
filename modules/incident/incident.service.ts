@@ -10,7 +10,6 @@ import type { Message } from '@/modules/channel/channel.types';
 import { Channel } from '@/modules/channel/entities/Channel';
 import { Delivery } from '@/modules/channel/entities/Delivery';
 import MaintenanceService from '@/modules/maintenance/maintenance.service';
-import { concerns } from '@/modules/maintenance/maintenance.window';
 import { Site } from '@/modules/site/entities/Site';
 import { User } from '@/modules/user/entities/User';
 import { Watch } from '@/modules/watch/entities/Watch';
@@ -63,7 +62,7 @@ export default class IncidentService {
     const site = await manager.findOneByOrFail(Site, { siteId: watch.siteId });
     if (await MaintenanceService.until(manager, site.tags, now)) return;
     const message = IncidentMessages.slow({ siteName: site.name, watchName: watch.name, url: watch.url, detail }, linkOf(`/watches/${watch.watchId}`));
-    await ChannelService.queue(manager, await this.channelsFor(manager, [watch.watchId]), message, null, now);
+    await ChannelService.queue(manager, (await ChannelService.forWatches(manager, [watch.watchId])).map(({ channel }) => channel), message, null, now);
   }
 
   /** What is due: first messages and reminders. The worker asks every second. */
@@ -144,12 +143,12 @@ export default class IncidentService {
     if (incident.notifyAt > now) return;
     if (!incident.plannedUntil && await this.isWorthWaiting(manager, incident, now.getTime() - incident.confirmedAt.getTime())) return;
     await manager.update(Incident, { incidentId: incident.incidentId }, { announcedAt: now });
-    const channels = await this.channelsFor(manager, incident.watches.flatMap(({ watchId }) => watchId ?? []));
+    const channels = (await ChannelService.forWatches(manager, incident.watches.flatMap(({ watchId }) => watchId ?? []))).map(({ channel }) => channel);
     await ChannelService.queue(manager, channels, IncidentMessages.down(this.about(incident)), incident.incidentId, now);
   }
 
   private static async isWorthWaiting(manager: EntityManager, { watches }: Incident, heldMs: number): Promise<boolean> {
-    const suspect = { watchState: 'SUSPECT', isPaused: false } as const;
+    const suspect = { watchKind: 'HTTP', watchState: 'SUSPECT', isPaused: false } as const;
     if (heldMs < MOST_HOLD_MS) return manager.existsBy(Watch, suspect);
     if (heldMs >= MOST_HOLD_SAME_SERVER_MS) return false;
     const failed = await manager.findBy(Watch, { watchId: In(watches.flatMap(({ watchId }) => watchId ?? [])) });
@@ -164,13 +163,6 @@ export default class IncidentService {
     const due = [...newest.values()].filter(({ channel, createdAt, deliveryStatus }) => channel.isActive && channel.remindMinutes !== null && deliveryStatus !== 'WAITING' && now.getTime() - createdAt.getTime() >= channel.remindMinutes * 60_000);
     let message: Message | undefined;
     for (const { channel } of due) await ChannelService.queue(manager, [channel], message ??= IncidentMessages.reminder(this.about(incident), now), incident.incidentId, now);
-  }
-
-  /** Those that the watches name, and for the others those whose tags fit. */
-  private static async channelsFor(manager: EntityManager, watchIds: string[]): Promise<Channel[]> {
-    const watches = await manager.find(Watch, { where: { watchId: In(watchIds) }, relations: { site: true } });
-    const channels = await manager.find(Channel, { where: { isActive: true }, order: { position: 'ASC' } });
-    return channels.filter((channel) => watches.some(({ channelIds, site }) => (channelIds ? channelIds.includes(channel.channelId) : concerns(channel.tags, site.tags))));
   }
 
   private static about(incident: Incident) {

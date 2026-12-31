@@ -45,6 +45,10 @@ export class Delivery {
   @Column({ type: 'boolean', default: false })
   isFallback: boolean;
 
+  /** It had to wait because the channel had sent many. */
+  @Column({ type: 'boolean', default: false })
+  wasHeld: boolean;
+
   @Column({ type: 'varchar', default: 'WAITING' })
   deliveryStatus: DeliveryStatus;
 

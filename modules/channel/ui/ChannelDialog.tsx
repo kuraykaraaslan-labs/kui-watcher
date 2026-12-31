@@ -13,9 +13,9 @@ import { TargetFields } from './TargetFields';
 const KINDS = Object.entries(CHANNEL_NAMES).map(([value, label]) => ({ value, label }));
 
 function startOf(channel: ChannelRow | null): ChannelForm {
-  if (!channel) return { name: '', channelKind: 'EMAIL', to: '', url: '', secret: '', account: '', from: '', template: '', language: '', say: 'Attention. {sites} is down.', isActive: true, position: 1, tags: [], remindMinutes: 60, quietFrom: '', quietTo: '', timeZone: ownTimeZone() };
-  const { name, channelKind, settings, isActive, position, tags, remindMinutes, quietFrom, quietTo, timeZone } = channel;
-  return { name, channelKind, ...settings, to: settings.to.join(', '), url: '', secret: '', isActive, position, tags, remindMinutes: remindMinutes ?? '', quietFrom: quietFrom ?? '', quietTo: quietTo ?? '', timeZone };
+  if (!channel) return { name: '', channelKind: 'EMAIL', to: '', url: '', secret: '', account: '', from: '', template: '', language: '', say: 'Attention. {sites} is down.', isActive: true, isSlowed: true, position: 1, tags: [], remindMinutes: 60, quietFrom: '', quietTo: '', timeZone: ownTimeZone() };
+  const { name, channelKind, settings, isActive, isSlowed, position, tags, remindMinutes, quietFrom, quietTo, timeZone } = channel;
+  return { name, channelKind, ...settings, to: settings.to.join(', '), url: '', secret: '', isActive, isSlowed, position, tags, remindMinutes: remindMinutes ?? '', quietFrom: quietFrom ?? '', quietTo: quietTo ?? '', timeZone };
 }
 
 export function ChannelDialog({ channel, onClose, onSaved }: { channel: ChannelRow | null; onClose: () => void; onSaved: (secret: string | null) => void }) {
@@ -49,6 +49,7 @@ export function ChannelDialog({ channel, onClose, onSaved }: { channel: ChannelR
           <Input id="channel-quiet-to" label="Quiet to" type="time" error={errors.quietTo?.message} {...register('quietTo')} />
         </div>
         <Controller control={control} name="timeZone" render={({ field }) => <ComboBox id="channel-zone" label="Time zone of the quiet hours" options={zones()} value={field.value ?? ''} onChange={(value) => field.onChange(value ?? '')} error={errors.timeZone?.message} />} />
+        <Controller control={control} name="isSlowed" render={({ field }) => <Toggle id="channel-slowed" label="Slow down when there are many" description="After four messages the pauses grow from 5 minutes to an hour, and what comes meanwhile is one message. A site that goes down for the first time waits two minutes at most" checked={field.value ?? true} onChange={field.onChange} />} />
         <Controller control={control} name="isActive" render={({ field }) => <Toggle id="channel-active" label="In use" checked={field.value ?? true} onChange={field.onChange} />} />
         <Button type="submit" loading={isSubmitting} disabled={isSubmitting}>{channel ? 'Save' : 'Add channel'}</Button>
       </form>

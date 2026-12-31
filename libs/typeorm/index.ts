@@ -9,6 +9,8 @@ import { Check } from '@/modules/check/entities/Check';
 import { Incident } from '@/modules/incident/entities/Incident';
 import { IncidentWatch } from '@/modules/incident/entities/IncidentWatch';
 import { Maintenance } from '@/modules/maintenance/entities/Maintenance';
+import { PageChange } from '@/modules/page/entities/PageChange';
+import { PageSnapshot } from '@/modules/page/entities/PageSnapshot';
 import { ProcessHeartbeat } from '@/modules/process/entities/ProcessHeartbeat';
 import { Site } from '@/modules/site/entities/Site';
 import { SsoAttempt } from '@/modules/sso/entities/SsoAttempt';
@@ -17,7 +19,7 @@ import { User } from '@/modules/user/entities/User';
 import { UserSession } from '@/modules/user_session/entities/UserSession';
 import { Watch } from '@/modules/watch/entities/Watch';
 
-const ENTITIES = [User, UserSession, SsoRole, SsoAttempt, AuditLog, ProcessHeartbeat, Site, Watch, Check, Incident, IncidentWatch, Channel, Delivery, Maintenance];
+const ENTITIES = [User, UserSession, SsoRole, SsoAttempt, AuditLog, ProcessHeartbeat, Site, Watch, Check, Incident, IncidentWatch, Channel, Delivery, Maintenance, PageSnapshot, PageChange];
 
 export function createSystemDataSource(migrations: string[] = []): DataSource {
   // With equal names TypeORM fails only on some writes, with a misleading message. Better to stop at the first query.

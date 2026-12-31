@@ -1,8 +1,9 @@
 import 'server-only';
-import { In, LessThanOrEqual, Not } from 'typeorm';
+import { In, LessThanOrEqual, MoreThan, Not } from 'typeorm';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { takes } from './channel.orders';
+import { nextAt, sitesIn, together, TOGETHER, WINDOW_MS } from './channel.slowdown';
 import { sendTo } from './channel.send';
 import ChannelService, { targetOf } from './channel.service';
 import { Channel } from './entities/Channel';
@@ -20,6 +21,7 @@ export class DeliveryKeeper {
   private readonly working = new Map<string, Promise<void>>();
 
   async round(now = new Date()): Promise<void> {
+    await this.slowDown(now);
     const due = await (await systemRepository(Delivery)).find({
       where: { deliveryStatus: 'WAITING', nextAttemptAt: LessThanOrEqual(now), deliveryId: Not(In([...this.working.keys()])) }, relations: { channel: true },
       order: { nextAttemptAt: 'ASC' }, take: MAX_AT_ONCE - this.working.size,
@@ -38,6 +40,41 @@ export class DeliveryKeeper {
 
   async tidy(): Promise<void> {
     await (await systemRepository(Delivery)).query(`DELETE FROM "delivery" WHERE "createdAt" < now() - make_interval(days => $1)`, [KEEP_DAYS]);
+  }
+
+  /** Holds messages back while a channel has sent many, and then makes one of them. Only this worker sends, so nothing goes out in between. */
+  private async slowDown(now: Date): Promise<void> {
+    const deliveries = await systemRepository(Delivery);
+    // What was tried already goes its own way, and what came from another channel is needed now.
+    const due = await deliveries.find({
+      where: { deliveryStatus: 'WAITING', nextAttemptAt: LessThanOrEqual(now), attempts: 0, isFallback: false, deliveryId: Not(In([...this.working.keys()])), channel: { isSlowed: true } },
+      relations: { channel: true, incident: true }, order: { createdAt: 'ASC' }, take: 500,
+    });
+    for (const channelId of new Set(due.map((delivery) => delivery.channelId))) {
+      let waiting = due.filter((delivery) => delivery.channelId === channelId);
+      const sent = await deliveries.find({ where: { channelId, deliveryStatus: 'SENT', sentAt: MoreThan(new Date(now.getTime() - WINDOW_MS)) }, select: { deliveryId: true, sentAt: true, deliveryKind: true, data: true } });
+      const known = new Set(sent.filter(({ deliveryKind }) => deliveryKind === 'DOWN').flatMap(sitesIn));
+      const isUrgent = waiting.some((delivery) => delivery.deliveryKind === 'DOWN' && sitesIn(delivery).some((site) => !known.has(site)));
+      const at = nextAt(sent.flatMap(({ sentAt }) => sentAt ?? []), isUrgent, now);
+      if (at > now) {
+        // Asked again soon, because something urgent may come and shorten the pause for all.
+        await deliveries.update({ deliveryId: In(waiting.map(({ deliveryId }) => deliveryId)) }, { nextAttemptAt: new Date(Math.min(at.getTime(), now.getTime() + 30_000)), wasHeld: true });
+        continue;
+      }
+      if (['TWILIO_CALL', 'NETGSM_CALL'].includes(waiting[0]!.channel.channelKind)) {
+        // Nobody should be woken for something that is well again.
+        const over = waiting.filter(({ wasHeld, incident }) => wasHeld && incident?.closedAt);
+        if (over.length > 0) await deliveries.update({ deliveryId: In(over.map(({ deliveryId }) => deliveryId)) }, { deliveryStatus: 'COLLECTED' });
+        waiting = waiting.filter((delivery) => !over.includes(delivery));
+      }
+      if (waiting.length < 2 || (waiting.length < TOGETHER && !waiting.some(({ wasHeld }) => wasHeld))) continue;
+      const { kind, subject, text, data } = together(waiting.map((delivery) => ({ kind: delivery.deliveryKind, subject: delivery.subject, text: delivery.text, data: delivery.data })));
+      const last = waiting.at(-1)!;
+      await (await systemDataSource()).transaction(async (manager) => {
+        await manager.update(Delivery, { deliveryId: In(waiting.filter((delivery) => delivery !== last).map(({ deliveryId }) => deliveryId)) }, { deliveryStatus: 'COLLECTED' });
+        await manager.update(Delivery, { deliveryId: last.deliveryId }, { deliveryKind: kind, subject: subject.slice(0, 300), text, data } as never);
+      });
+    }
   }
 
   private async send({ deliveryId, messageId, incidentId, channel, deliveryKind: kind, subject, text, data, attempts }: Delivery): Promise<void> {

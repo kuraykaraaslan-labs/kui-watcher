@@ -6,12 +6,14 @@ import { isFetcherAlive } from '@/modules/fetcher/fetcher.client';
 import { DeliveryKeeper } from '@/modules/channel/delivery.keeper';
 import CheckService from '@/modules/check/check.service';
 import IncidentService from '@/modules/incident/incident.service';
+import { tellCollected, tidyChanges } from '@/modules/page/page.keeper';
 import ProcessService, { BEAT_EVERY_MS } from '@/modules/process/process.service';
 import { WatchKeeper } from '@/modules/watch/watch.keeper';
 import { becomeTheOnlyWorker } from './single';
 
 const CHECK_EVERY_MS = 500;
 const TELL_EVERY_MS = 1_000;
+const COLLECT_EVERY_MS = 60_000;
 const DAYS_EVERY_MS = 3_600_000;
 
 /** One round after another, never two at once. */
@@ -43,7 +45,8 @@ async function main(): Promise<void> {
     repeat('The checks', CHECK_EVERY_MS, () => keeper.round(), shutdown.signal),
     repeat('The incidents', TELL_EVERY_MS, () => IncidentService.round(), shutdown.signal),
     repeat('The messages', TELL_EVERY_MS, () => deliveries.round(), shutdown.signal),
-    repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); }, shutdown.signal),
+    repeat('The collected messages', COLLECT_EVERY_MS, () => tellCollected(), shutdown.signal),
+    repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); await tidyChanges(); }, shutdown.signal),
   ]);
   logger.info('Worker started');
 

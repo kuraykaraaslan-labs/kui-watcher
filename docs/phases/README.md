@@ -10,7 +10,7 @@ only when every line under "Done when" has been checked for real.
 | 2 | [Schedule and uptime](02-schedule-and-uptime.md) | Sites are checked, each at its own interval | 1 | Built, 31 December 2026; the run of a full day is not over |
 | 3 | [Incidents and alerts](03-incidents-and-alerts.md) | One message when it fails, one when it is back | 2 | Built, 31 December 2026; real messages through Telegram, Slack, WhatsApp and calls wait for the accounts |
 | 4 | [Installation](04-installation.md) | It runs outside, and somebody watches the watcher | 3 | Planned |
-| 5 | [Changes in pages](05-changes-in-pages.md) | You see what changed on a page of others | 0, 2, 3 | Planned |
+| 5 | [Changes in pages](05-changes-in-pages.md) | You see what changed on a page of others | 0, 2, 3 | Built, 31 December 2026; the week with real pages waits for phase 0 |
 | 6 | [Feeds, values and versions](06-feeds-values-versions.md) | New entries, prices, releases | 5 | Planned |
 | 7 | [Pages that need a browser](07-browser.md) | Pages built by JavaScript can be followed | 5 | Planned |
 | 8 | [Certificates, names and jobs](08-certificates-names-jobs.md) | Warnings before something ends, and about what did not happen | 3 | Planned |

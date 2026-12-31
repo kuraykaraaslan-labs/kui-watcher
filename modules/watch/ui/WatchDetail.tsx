@@ -10,6 +10,7 @@ import type { CheckRow } from '@/modules/check/check.types';
 import { LoadState } from '@/modules/common/ui/LoadState';
 import { Time } from '@/modules/common/ui/Time';
 import { SiteDialog } from '@/modules/site/ui/SiteDialog';
+import { RecentChanges } from '@/modules/page/ui/RecentChanges';
 import { REASONS } from '../watch.messages';
 import { rhythmText } from '../watch.rhythm';
 import type { CheckResult, WatchDetails } from '../watch.types';
@@ -97,7 +98,8 @@ export function WatchDetail({ watchId }: { watchId: string }) {
           { label: 'Tags', value: site.tags.length > 0 ? <span className="flex flex-wrap gap-1">{site.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</span> : null, hidden: site.tags.length === 0 },
         ]} />
       </Card>
-      {points.filter(({ y }) => y !== null).length > 1 && (
+      {watch.watchKind === 'PAGE' && <RecentChanges watchId={watchId} reloadKey={watch.lastCheckAt} />}
+      {watch.watchKind === 'HTTP' && points.filter(({ y }) => y !== null).length > 1 && (
         <Card title="Response time">
           <LineChart series={[{ id: 'ms', name: 'All steps', data: points }]} xAxis="time" smooth={false} showLegend={false} yMin={0} yFormat={(value) => `${Math.round(value)} ms`} height={200} ariaLabel="Response time of the last checks" />
         </Card>

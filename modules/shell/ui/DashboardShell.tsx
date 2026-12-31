@@ -1,11 +1,12 @@
 'use client';
 
-import { faGaugeHigh, faGear, faGlobe, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
+import { faFileLines, faGaugeHigh, faGear, faGlobe, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { AppShell, AppSidebar, AppTopBar, type AppSidebarNavItem } from '@kuraykaraaslan/kui-react/app';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
+import { useApi } from '@/libs/axios/use-api';
 import { BrandLockup, BrandMark } from './Brand';
 import { ThemeToggle } from './ThemeToggle';
 import { UserMenu } from './UserMenu';
@@ -15,15 +16,20 @@ const NAV_ITEMS: AppSidebarNavItem[] = [
   { id: '/', label: 'Overview', href: '/', icon: <FontAwesomeIcon icon={faGaugeHigh} className="h-4 w-4" /> },
   { id: '/sites', label: 'Sites', href: '/sites', icon: <FontAwesomeIcon icon={faGlobe} className="h-4 w-4" /> },
   { id: '/incidents', label: 'Incidents', href: '/incidents', icon: <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" /> },
+  { id: '/changes', label: 'Changes', href: '/changes', icon: <FontAwesomeIcon icon={faFileLines} className="h-4 w-4" /> },
   { id: '/settings', label: 'Settings', href: '/settings', icon: <FontAwesomeIcon icon={faGear} className="h-4 w-4" /> },
 ];
+
+const CHANGES_REFRESH_MS = 60_000;
 
 /** The one shell of the panel: kui-react's AppShell with this app's menu, theme switch and sign-out. */
 export function DashboardShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const { data: changes } = useApi<{ unread: number }>('/changes?limit=1', CHANGES_REFRESH_MS);
+  const items = NAV_ITEMS.map((item) => (item.id === '/changes' ? { ...item, badge: changes?.unread ?? 0 } : item));
   // The page of a watch belongs to the list of sites.
-  const place = pathname.startsWith('/watches/') ? '/sites' : pathname;
+  const place = pathname.startsWith('/watches/') || pathname.startsWith('/pages/') ? '/sites' : pathname;
   const active = NAV_ITEMS.find(({ id }) => (id === '/' ? place === '/' : place === id || place.startsWith(`${id}/`)));
 
   return (
@@ -34,7 +40,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       mobileSidebarTitle="kui-watcher"
       sidebar={
         <AppSidebar
-          navItems={NAV_ITEMS}
+          navItems={items}
           activeId={active?.id}
           collapsed={collapsed}
           onCollapsedChange={setCollapsed}

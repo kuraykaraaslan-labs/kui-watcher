@@ -2,6 +2,7 @@
 
 import { AlertBanner, Badge, DataTable, PageHeader, type TableColumn } from '@kuraykaraaslan/kui-react/ui';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { axiosInstance, errorMessage } from '@/libs/axios';
 import { useApi } from '@/libs/axios/use-api';
@@ -35,6 +36,7 @@ const COLUMNS: TableColumn<WatchListRow>[] = [
 ];
 
 export function SiteList() {
+  const router = useRouter();
   const { data, error, reload } = useApi<{ items: WatchListRow[] }>('/watches', REFRESH_MS);
   const [isAdding, setAdding] = useState(false);
   const [editing, setEditing] = useState<WatchListRow['site'] | null>(null);
@@ -45,7 +47,7 @@ export function SiteList() {
   };
   return (
     <div className="space-y-4">
-      <PageHeader title="Sites" actions={[{ label: 'Add sites', onClick: () => setAdding(true) }]} />
+      <PageHeader title="Sites" actions={[{ label: 'Watch a page', variant: 'outline', onClick: () => router.push('/pages/new') }, { label: 'Add sites', onClick: () => setAdding(true) }]} />
       {message && <AlertBanner variant={message.variant} message={message.text} />}
       {data && error && <AlertBanner variant="warning" message={error} />}
       {data ? (

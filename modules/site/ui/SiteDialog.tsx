@@ -32,6 +32,7 @@ export function SiteDialog({ site, onClose, onSaved, onDeleted }: Props) {
         <div className="flex flex-wrap gap-3">
           <Button type="submit" loading={isSubmitting} disabled={isSubmitting}>Save</Button>
           <Button as={Link} href={`/sites/${site.siteId}/new-watch`} variant="outline">Add another watch</Button>
+          <Button as={Link} href={`/pages/new?site=${encodeURIComponent(site.name)}`} variant="outline">Watch a page for changes</Button>
           <Button type="button" variant="danger" onClick={() => setDeleting(true)}>Delete site</Button>
         </div>
       </form>

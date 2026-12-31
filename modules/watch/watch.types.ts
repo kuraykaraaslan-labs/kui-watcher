@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { FetchFailureEnum, FetchMethodEnum } from '@/modules/fetcher/fetcher.types';
+import { PageSettingsSchema } from '@/modules/page/page.types';
 
-export const WatchKindEnum = z.enum(['HTTP']);
+export const WatchKindEnum = z.enum(['HTTP', 'PAGE']);
 export type WatchKind = z.infer<typeof WatchKindEnum>;
 
 /** SUSPECT: it failed, and is being asked again before anything is said. */
@@ -11,7 +12,9 @@ export type WatchState = z.infer<typeof WatchStateEnum>;
 export const CheckResultEnum = z.enum(['OK', 'SLOW', 'FAILED', 'NOT_MEASURED']);
 export type CheckResult = z.infer<typeof CheckResultEnum>;
 
-export const CheckReasonEnum = z.enum([...FetchFailureEnum.options, 'STATUS', 'TEXT_MISSING', 'TEXT_PRESENT', 'WATCHER_AWAY', 'FETCHER_AWAY', 'NO_NETWORK']);
+export const CheckReasonEnum = z.enum([...FetchFailureEnum.options, 'STATUS', 'TEXT_MISSING', 'TEXT_PRESENT', 'WATCHER_AWAY', 'FETCHER_AWAY', 'NO_NETWORK',
+  /** Only of pages: they could not be compared. */
+  'BLOCKED', 'NEEDS_LOGIN', 'ALMOST_EMPTY', 'PART_MISSING', 'NOT_A_PAGE', 'ROBOTS', 'PATTERN']);
 export type CheckReason = z.infer<typeof CheckReasonEnum>;
 
 /** What makes an answer good. Kept as JSON, because each kind of watch has its own. */
@@ -48,6 +51,8 @@ export const SafeWatchSchema = z.object({
   schedule: z.string().nullable(),
   timeZone: z.string().nullable(),
   settings: HttpSettingsSchema,
+  /** Only of PAGE. */
+  page: PageSettingsSchema.nullable(),
   headerNames: z.array(z.string()),
   isPaused: z.boolean(),
   /** While that one is down, this one does not open an incident of its own. */

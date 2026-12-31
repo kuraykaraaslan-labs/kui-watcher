@@ -28,7 +28,7 @@ const storable = (sample: Sample | null): Sample | null => sample && JSON.parse(
 export type TrialResult = { verdict: Verdict; answer: FetchAnswer };
 
 const settingsOf = ({ method, followRedirects, expectedStatus, mustContain, mustNotContain, slowMs }: WatchSettingsInput): HttpSettings => ({ method, followRedirects, expectedStatus, mustContain, mustNotContain, slowMs });
-const rhythmOf = ({ rhythm, intervalSeconds, schedule, timeZone }: Pick<WatchSettingsInput, 'rhythm' | 'intervalSeconds' | 'schedule' | 'timeZone'>): Rhythm =>
+export const rhythmOf = ({ rhythm, intervalSeconds, schedule, timeZone }: Pick<WatchSettingsInput, 'rhythm' | 'intervalSeconds' | 'schedule' | 'timeZone'>): Rhythm =>
   rhythm === 'INTERVAL' ? { intervalSeconds, schedule: null, timeZone: null } : { intervalSeconds: null, schedule, timeZone };
 const withSite = (watch: Watch): WatchWithSite => ({ ...SafeWatchSchema.parse(watch), site: { siteId: watch.site.siteId, name: watch.site.name, tags: watch.site.tags } });
 
@@ -74,6 +74,7 @@ export default class WatchService {
 
   static async change(watchId: string, input: WatchSettingsInput, userId: string, now = new Date()): Promise<void> {
     await this.edit(watchId, async (watch, manager) => {
+      if (watch.watchKind !== 'HTTP') throw new AppError(WatchMessages.WRONG_KIND, 409);
       const rhythm = rhythmOf(input);
       const isElsewhere = watch.url !== input.url;
       await this.refuseRing(manager, watchId, input.dependsOnId);
@@ -142,7 +143,7 @@ export default class WatchService {
   }
 
   /** Locked, so that a check that ends in the same moment cannot write over the change. */
-  private static async edit(watchId: string, work: (watch: Watch, manager: EntityManager) => Promise<void>): Promise<void> {
+  static async edit(watchId: string, work: (watch: Watch, manager: EntityManager) => Promise<void>): Promise<void> {
     await (await systemDataSource()).transaction(async (manager) => {
       const watch = await manager.findOne(Watch, { where: { watchId }, lock: { mode: 'pessimistic_write' } });
       if (!watch) throw new AppError(WatchMessages.NOT_FOUND, 404);
@@ -159,7 +160,7 @@ export default class WatchService {
     }
   }
 
-  private static record(manager: EntityManager, userId: string, action: AuditAction, target: string, detail: string): Promise<void> {
+  static record(manager: EntityManager, userId: string, action: AuditAction, target: string, detail: string): Promise<void> {
     // Whatever stands behind "?" may be a key.
     return AuditLogService.record({ userId, action, target, detail: detail.split('?')[0]!.slice(0, 500) }, manager);
   }
