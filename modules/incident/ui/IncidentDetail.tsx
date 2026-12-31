@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertBanner, Badge, Button, Card, PageHeader, Textarea } from '@kuraykaraaslan/kui-react/ui';
+import { AlertBanner, Badge, Button, Card, PageHeader, Textarea, Timeline } from '@kuraykaraaslan/kui-react/ui';
 import Link from 'next/link';
 import { useState } from 'react';
 import { axiosInstance, errorMessage } from '@/libs/axios';
@@ -8,13 +8,15 @@ import { useApi } from '@/libs/axios/use-api';
 import type { DeliveryKind, DeliveryRow } from '@/modules/channel/channel.types';
 import { LoadState } from '@/modules/common/ui/LoadState';
 import { Time } from '@/modules/common/ui/Time';
+import { HelpText } from '@/modules/site/ui/SiteNotes';
+import { itemOf } from '@/modules/timeline/ui/item';
 import { REASONS } from '@/modules/watch/watch.messages';
 import { deploymentName } from '../incident.messages';
 import type { IncidentDetailsRow } from '../incident.types';
 import { IncidentBadge, lengthOf, titleOf } from './IncidentList';
 
 const REFRESH_MS = 5_000;
-const KINDS: Record<DeliveryKind, string> = { DOWN: 'Said that it is down', UP: 'Said that it is up again', REMINDER: 'Reminded', ENDING: 'Said that it ends soon', ONE_PLACE: 'Said that it is down from one place only', PLACE: 'Told about another place', ATTENTION: 'Said that it needs attention', MONTHLY: 'Summary of a month', WEEKLY: 'Summed up the week', SLOW: 'Said that it is slow', TEST: 'Test', CHANGE: 'Told a change', UNREADABLE: 'Said that a page cannot be watched', READABLE: 'Said that a page is watched again' };
+const KINDS: Record<DeliveryKind, string> = { DOWN: 'Said that it is down', UP: 'Said that it is up again', REMINDER: 'Reminded', ENDING: 'Said that it ends soon', ONE_PLACE: 'Said that it is down from one place only', PLACE: 'Told about another place', ATTENTION: 'Said that it needs attention', MONTHLY: 'Summary of a month', WEEKLY: 'Summed up the week', MORNING: 'Said in the morning what to look at', SLOW: 'Said that it is slow', TEST: 'Test', CHANGE: 'Told a change', UNREADABLE: 'Said that a page cannot be watched', READABLE: 'Said that a page is watched again' };
 
 function DeliveryState({ delivery: { deliveryStatus, attempts, nextAttemptAt, sentAt } }: { delivery: DeliveryRow }) {
   if (deliveryStatus === 'SENT') return <span className="flex items-center gap-2">{sentAt && <Time value={sentAt} />}<Badge variant="success">Sent</Badge></span>;
@@ -42,7 +44,7 @@ export function IncidentDetail({ incidentId }: { incidentId: string }) {
   const { data: incident, error, reload } = useApi<IncidentDetailsRow>(`/incidents/${encodeURIComponent(incidentId)}`, REFRESH_MS);
   const [failure, setFailure] = useState<string | null>(null);
   if (!incident) return <LoadState error={error} />;
-  const { watches, deliveries, deployment, closedAt, acknowledgedAt, acknowledgedBy, announcedAt, plannedUntil } = incident;
+  const { watches, help, before, deliveries, deployment, closedAt, acknowledgedAt, acknowledgedBy, announcedAt, plannedUntil } = incident;
   const acknowledge = (isAcknowledged: boolean): void => {
     setFailure(null);
     axiosInstance.patch(`/incidents/${incidentId}`, { isAcknowledged }).then(reload, (problem: unknown) => setFailure(errorMessage(problem)));
@@ -73,6 +75,14 @@ export function IncidentDetail({ incidentId }: { incidentId: string }) {
           ))}
         </ul>
       </Card>
+      <Card title="Shortly before" subtitle="From ten minutes before the first failure to two minutes after it, because servers tell once a minute">
+        <Timeline items={before.map(itemOf)} locale="en-GB" timePrecision="seconds" groupByDay={false} order="oldest" emptyMessage="Nothing that is watched changed: no deployment, restart, login or change of rules." />
+      </Card>
+      {help.length > 0 && (
+        <Card title="What you wrote down">
+          <ul className="divide-y divide-border">{help.map(({ name, steps, notes }) => <li key={name} className="space-y-2 py-3 first:pt-0 last:pb-0"><h3 className="font-semibold break-words text-text-primary">{name}</h3><HelpText steps={steps} notes={notes} /></li>)}</ul>
+        </Card>
+      )}
       {deliveries.length > 0 && (
         <Card title="Messages">
           <ul className="divide-y divide-border">

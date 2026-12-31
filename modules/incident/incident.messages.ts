@@ -4,9 +4,13 @@ import { REASONS } from '@/modules/watch/watch.messages';
 import type { CheckReason } from '@/modules/watch/watch.types';
 
 type Failed = { siteName: string; watchName: string; url: string; downSince: Date; upSince: Date | null; reason: CheckReason | null; detail: string | null };
-type About = { incidentId: string; openedAt: Date; closedAt: Date | null; watches: Failed[]; link: string; timeZone: string; deployment: Deployment | null };
+type About = { incidentId: string; openedAt: Date; closedAt: Date | null; watches: Failed[]; link: string; timeZone: string; deployment: Deployment | null; steps: Steps[] };
 
+/** What the owner wrote down for this case. */
+export type Steps = { name: string; steps: string };
 const MOST = 20;
+/** Of steps, in one message. */
+const MOST_STEPS = 3;
 /** What stands behind "?" may be a key, and mails are read in many places. */
 const plainUrl = (url: string): string => url.split('?')[0]!;
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
@@ -40,9 +44,11 @@ function subjectOf(watches: Failed[], what: string): string {
   return sites.length === 1 ? `${sites[0]} ${what.replace('#', 'is')}` : `${sites.length} sites ${what.replace('#', 'are')}: ${sites.slice(0, 3).join(', ')}${sites.length > 3 ? ` and ${sites.length - 3} more` : ''}`;
 }
 
-const dataOf = ({ incidentId, openedAt, closedAt, watches, link, deployment }: About): Record<string, unknown> => ({
+const stepsLine = ({ steps }: About): string => steps.slice(0, MOST_STEPS).map(({ name, steps: text }) => `What to do (${oneLine(name)}):\n${text}`).join('\n\n');
+
+const dataOf = ({ incidentId, openedAt, closedAt, watches, link, deployment, steps }: About): Record<string, unknown> => ({
   incident: { id: incidentId, openedAt, closedAt, url: link },
-  deployment,
+  deployment, steps,
   watches: watches.map(({ siteName, watchName, url, downSince, upSince, reason, detail }) => ({ site: siteName, watch: watchName, url: plainUrl(url), downSince, upSince, reason, detail })),
 });
 const message = (kind: DeliveryKind, subject: string, parts: string[], data: Record<string, unknown>): Message => ({ kind, subject, text: `${parts.filter(Boolean).join('\n\n')}\n`, data });
@@ -54,10 +60,10 @@ const listOf = (watches: Failed[]): string => [
 
 const IncidentMessages = {
   NOT_FOUND: 'This incident no longer exists.',
-  down: (about: About): Message => message('DOWN', subjectOf(about.watches, isTrouble(about.watches) ? '# in trouble' : '# down'), [`Since ${clock(about.openedAt, about.timeZone)}:`, listOf(about.watches), deploymentLine(about), `Incident: ${about.link}`], dataOf(about)),
+  down: (about: About): Message => message('DOWN', subjectOf(about.watches, isTrouble(about.watches) ? '# in trouble' : '# down'), [`Since ${clock(about.openedAt, about.timeZone)}:`, listOf(about.watches), deploymentLine(about), stepsLine(about), `Incident: ${about.link}`], dataOf(about)),
   reminder: (about: About, now: Date): Message => {
     const still = about.watches.filter(({ upSince }) => upSince === null);
-    return message('REMINDER', subjectOf(still, `# still ${isTrouble(still) ? 'in trouble' : 'down'} after ${duration(about.openedAt, now)}`), [listOf(still), 'To stop these reminders, press "I know" in the panel.', `Incident: ${about.link}`], dataOf({ ...about, watches: still }));
+    return message('REMINDER', subjectOf(still, `# still ${isTrouble(still) ? 'in trouble' : 'down'} after ${duration(about.openedAt, now)}`), [listOf(still), stepsLine(about), 'To stop these reminders, press "I know" in the panel.', `Incident: ${about.link}`], dataOf({ ...about, watches: still }));
   },
   up: (about: About): Message => message('UP', subjectOf(about.watches, isTrouble(about.watches) ? '# well again' : '# up again'), [`It took ${duration(about.openedAt, about.closedAt!)}, from ${clock(about.openedAt, about.timeZone)} to ${clock(about.closedAt!, about.timeZone)}.`, listOf(about.watches), `Incident: ${about.link}`], dataOf(about)),
   slow: ({ siteName, watchName, url, detail }: Pick<Failed, 'siteName' | 'watchName' | 'url' | 'detail'>, link: string): Message =>

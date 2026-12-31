@@ -54,6 +54,8 @@ export const SILENT_SECONDS = 180;
 export const HostDTO = z.object({ name: z.string().trim().min(1, 'Enter a name').max(80), tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]) });
 export type HostForm = z.input<typeof HostDTO>;
 export type HostInput = z.output<typeof HostDTO>;
+export const HostNotesDTO = z.object({ steps: z.string().trim().max(2_000, 'Use at most 2000 letters'), notes: z.string().trim().max(10_000, 'Use at most 10000 letters') });
+export type HostNotes = z.output<typeof HostNotesDTO>;
 export const HostParamsDTO = z.object({ hostId: z.uuid() });
 export const WatchTopicsDTO = z.object({ topics: z.array(z.string().max(200)).min(1).max(200) });
 
@@ -97,7 +99,7 @@ export type HostCourses = { courses: Course[]; info: Record<string, string>; inc
 export type HostOffer = { topic: string; title: string; problem: string | null; needsLogin: boolean };
 export type HostTopic = { watchId: string; topic: string; name: string; watchKind: 'HOST'; watchState: WatchState; isPaused: boolean; isMeasured: boolean; lastReason: CheckReason | null; lastDetail: string | null };
 export type HostRow = { hostId: string; siteId: string | null; name: string; seenAt: string | null; upSince: string | null; os: string | null; cpu: number | null; mem: number | null; disk: number | null; topics: HostTopic[] };
-export type HostDetails = HostRow & {
+export type HostDetails = HostRow & HostNotes & {
   about: HostAbout | null; agent: string | null; hasRoot: boolean; unread: string[]; busiest: HostReportInput['busiest']; offers: HostOffer[]; units: string[];
   /** What the agent could not ask, and the command that allows it. */
   hints: { title: string; command: string }[];

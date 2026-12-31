@@ -4,12 +4,13 @@ import { AppError } from '@/libs/app-error';
 import { isUniqueViolation } from '@/libs/typeorm/errors';
 import { systemDataSource } from '@/libs/typeorm';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
+import { Host } from '@/modules/host/entities/Host';
 import IncidentService from '@/modules/incident/incident.service';
 import { Watch } from '@/modules/watch/entities/Watch';
 import { WatchSettingsDTO } from '@/modules/watch/watch.dto';
 import WatchService from '@/modules/watch/watch.service';
 import { Site } from './entities/Site';
-import type { AddSitesInput, SiteInput } from './site.dto';
+import type { AddSitesInput, SiteDetails, SiteInput } from './site.dto';
 import SiteMessages from './site.messages';
 
 /** Without a name of its own, the address as people say it: "example.com" or "example.com/shop". */
@@ -42,14 +43,15 @@ export default class SiteService {
     });
   }
 
-  static async get(siteId: string): Promise<{ siteId: string; name: string; tags: string[] }> {
+  static async get(siteId: string): Promise<SiteDetails> {
     return (await systemDataSource()).transaction((manager) => this.find(manager, siteId));
   }
 
-  static async change(siteId: string, { name, tags }: SiteInput, userId: string): Promise<void> {
+  static async change(siteId: string, { name, tags, hostId, steps, notes }: SiteInput, userId: string): Promise<void> {
     await (await systemDataSource()).transaction(async (manager) => {
       await this.find(manager, siteId);
-      await manager.update(Site, { siteId }, { name, tags });
+      if (hostId && !await manager.existsBy(Host, { hostId })) throw new AppError(SiteMessages.NO_HOST, 409);
+      await manager.update(Site, { siteId }, { name, tags, hostId, steps, notes });
       await AuditLogService.record({ userId, action: 'SITE_CHANGED', target: name }, manager);
     }).catch((error: unknown) => {
       throw isUniqueViolation(error) ? new AppError(SiteMessages.NAME_TAKEN, 409) : error;
@@ -66,9 +68,10 @@ export default class SiteService {
     });
   }
 
-  private static async find(manager: EntityManager, siteId: string): Promise<{ siteId: string; name: string; tags: string[] }> {
+  private static async find(manager: EntityManager, siteId: string): Promise<SiteDetails> {
     const site = await manager.findOneBy(Site, { siteId });
     if (!site) throw new AppError(SiteMessages.NOT_FOUND, 404);
-    return { siteId, name: site.name, tags: site.tags };
+    const { name, tags, hostId, steps, notes } = site;
+    return { siteId, name, tags, hostId, steps, notes };
   }
 }

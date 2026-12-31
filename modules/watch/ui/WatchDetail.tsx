@@ -16,6 +16,7 @@ import { STATES } from '@/modules/host/host.topics';
 import { HostCharts } from '@/modules/host/ui/HostCharts';
 import { StateCards } from '@/modules/host/ui/StateCards';
 import { SiteDialog } from '@/modules/site/ui/SiteDialog';
+import { SiteNotes } from '@/modules/site/ui/SiteNotes';
 import { PlacesTable } from '@/modules/place/ui/PlacesTable';
 import { RecentChanges } from '@/modules/page/ui/RecentChanges';
 import { SOURCE_NAMES } from '@/modules/source/source.types';
@@ -94,7 +95,7 @@ export function WatchDetail({ watchId }: { watchId: string }) {
         {watch.health ? <Button as={Link} href={`/servers/${watch.health.hostId}`}>To the server</Button> : <Button disabled={busy || isPaused} onClick={() => void act(() => axiosInstance.post(`${path}/check`))}>Check now</Button>}
         <Button variant="outline" disabled={busy} onClick={() => void act(() => axiosInstance.patch(path, { isPaused: !isPaused }))}>{isPaused ? 'Go on' : 'Pause'}</Button>
         <Button as={Link} href={`/watches/${watchId}/edit`} variant="outline">Change</Button>
-        <Button variant="outline" onClick={() => setDialog('SITE')}>Name and tags</Button>
+        <Button variant="outline" onClick={() => setDialog('SITE')}>About the site</Button>
         <Button variant="outline" onClick={() => setDialog('DELETE')}>Delete</Button>
       </div>
       {error && <AlertBanner variant="warning" message={error} />}
@@ -113,6 +114,7 @@ export function WatchDetail({ watchId }: { watchId: string }) {
           { label: 'Tags', value: site.tags.length > 0 ? <span className="flex flex-wrap gap-1">{site.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</span> : null, hidden: site.tags.length === 0 },
         ]} />
       </Card>
+      <SiteNotes key={`${site.siteId} ${dialog}`} siteId={site.siteId} />
       {watch.health && !WITHOUT_VALUES.includes(watch.health.topic) && <HostCharts hostId={watch.health.hostId} topics={[watch.health.topic]} title="Values" />}
       {watch.health && Object.hasOwn(STATES, watch.health.topic) && <StateCards hostId={watch.health.hostId} topic={watch.health.topic} />}
       {watch.watchKind === 'VALUE' && <ValueChart watchId={watchId} lastCheckAt={watch.lastCheckAt} />}
@@ -140,7 +142,7 @@ export function WatchDetail({ watchId }: { watchId: string }) {
           </pre>
         </Card>
       )}
-      {dialog === 'SITE' && <SiteDialog site={site} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); reload(); }} onDeleted={() => router.push('/sites')} />}
+      {dialog === 'SITE' && <SiteDialog siteId={site.siteId} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); reload(); }} onDeleted={() => router.push('/sites')} />}
       <ConfirmDialog
         open={dialog === 'DELETE'} title="Delete watch" tone="danger" confirmLabel="Delete" busy={busy}
         message={`"${watch.name}" of ${site.name} is deleted with its history. The site stays.`}

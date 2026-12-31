@@ -44,7 +44,7 @@ export default class TransferService {
     const channels = new Map((await (await systemRepository(Channel)).find()).map(({ channelId, name }) => [channelId, name]));
     if (withSecrets) await AuditLogService.record({ userId, action: 'WATCHES_EXPORTED', target: `${watches.length} watches` });
     return {
-      kind: 'kui-watcher', version: FILE_VERSION, exportedAt: now.toISOString(), sites: sites.map(({ name, tags }) => ({ name, tags })),
+      kind: 'kui-watcher', version: FILE_VERSION, exportedAt: now.toISOString(), sites: sites.map(({ name, tags, steps, notes }) => ({ name, tags, steps, notes })),
       watches: watches.map((watch) => ({
         id: watch.watchId, site: watch.site.name, watchKind: watch.watchKind as TransferWatch['watchKind'], url: watch.url, isPaused: watch.isPaused, dependsOn: watch.dependsOnId,
         channels: watch.channelIds && watch.channelIds.flatMap((id) => channels.get(id) ?? []), settings: formOf(watch, withSecrets), beatSecret: withSecrets ? FactService.beatSecretOf(watch) : null,
@@ -56,7 +56,11 @@ export default class TransferService {
   static async import({ sites, watches }: TransferFile, userId: string, now = new Date()): Promise<ImportResult> {
     return (await systemDataSource()).transaction(async (manager) => {
       const result: ImportResult = { added: 0, skipped: [], needHeaders: [], newJobs: [], missingChannels: [] };
-      for (const { name, tags } of sites) await WatchService.siteFor(manager, name, tags);
+      for (const { name, tags, steps, notes } of sites) {
+        const siteId = await WatchService.siteFor(manager, name, tags);
+        // What was written here already stays.
+        await manager.update(Site, { siteId, steps: '', notes: '' }, { steps, notes });
+      }
       const present = new Map((await manager.find(Watch, { relations: { site: true } })).map((watch) => [keyOf(watch.site.name, watch, watch.name), watch.watchId]));
       const channels = new Map((await manager.find(Channel)).map(({ channelId, name }) => [name, channelId]));
       const [ids, added] = [new Map<string, string>(), [] as TransferWatch[]];

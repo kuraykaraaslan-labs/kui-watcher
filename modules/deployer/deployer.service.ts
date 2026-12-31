@@ -1,6 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { In, IsNull, type EntityManager } from 'typeorm';
+import { In, IsNull, LessThan, type EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { decryptSecret, encryptSecret } from '@/libs/crypto';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
@@ -12,6 +12,7 @@ import { Incident } from '@/modules/incident/entities/Incident';
 import { Watch } from '@/modules/watch/entities/Watch';
 import { deploymentBefore, isBusy, type Known } from './deployer.decide';
 import { DeployerAnswerSchema, type DeployerAnswer, type DeployerInput, type DeployerRow, type Deployment, type HideDomainInput } from './deployer.types';
+import { Deployed } from './entities/Deployed';
 import { Deployer } from './entities/Deployer';
 
 const MESSAGES = { NOT_FOUND: 'This connection no longer exists.', EXISTS: 'Another connection has this name already.' } as const;
@@ -20,6 +21,8 @@ const USUAL_MS = 60_000;
 const SOON_MS = 4_000;
 const TIMEOUT_MS = 10_000;
 const MOST_BYTES = 2_000_000;
+const KEEP_DAYS = 365;
+const DAY_MS = 86_400_000;
 const contextOf = (deployerId: string): string => `deployer:${deployerId}:token`;
 const isRunning = ({ status }: Deployment): boolean => status === 'RUNNING';
 
@@ -81,11 +84,24 @@ export default class DeployerService {
       try {
         const answer = await ask(row);
         await deployers.update({ deployerId }, { askedAt: now, seenAt: now, answer, problem: null });
+        await this.keep(deployerId, before, answer);
         await this.lookAgain(before, answer, now);
       } catch (error) {
         await deployers.update({ deployerId }, { askedAt: now, problem: (error as Error).message.slice(0, 300) });
       }
     }));
+  }
+
+  /** For the time line: those that are new, or went on. */
+  private static async keep(deployerId: string, before: DeployerAnswer | null, { deployments }: DeployerAnswer): Promise<void> {
+    const known = new Set(before?.deployments.map((one) => JSON.stringify(one)));
+    // The same one twice in an answer would stop the whole statement.
+    const fresh = new Map(deployments.filter((one) => !known.has(JSON.stringify(one))).map((one) => [JSON.stringify([one.project, one.number]), one]));
+    if (fresh.size > 0) await (await systemRepository(Deployed)).upsert([...fresh.values()].map((one) => ({ ...one, deployerId, startedAt: new Date(one.startedAt), finishedAt: one.finishedAt ? new Date(one.finishedAt) : null })), ['deployerId', 'project', 'number']);
+  }
+
+  static async tidy(now = new Date()): Promise<void> {
+    await (await systemRepository(Deployed)).delete({ startedAt: LessThan(new Date(now.getTime() - KEEP_DAYS * DAY_MS)) });
   }
 
   /** What failed during a deployment that ended now is looked at at once: probably it is back. */

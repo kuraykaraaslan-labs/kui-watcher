@@ -4,6 +4,7 @@ import { logger } from '@/libs/logger';
 import { systemDataSource } from '@/libs/typeorm';
 import { isBrowserAlive, isFetcherAlive } from '@/modules/fetcher/fetcher.client';
 import { DeliveryKeeper } from '@/modules/channel/delivery.keeper';
+import ContractService from '@/modules/contract/contract.service';
 import CheckService from '@/modules/check/check.service';
 import DeployerService from '@/modules/deployer/deployer.service';
 import { tellMonth } from '@/modules/history/history.monthly';
@@ -15,6 +16,7 @@ import { tellWeek } from '@/modules/host/host.weekly';
 import HostService from '@/modules/host/host.service';
 import IncidentService from '@/modules/incident/incident.service';
 import { tellCollected, tidyChanges } from '@/modules/page/page.keeper';
+import { tellMorning } from '@/modules/overview/overview.morning';
 import PlaceService from '@/modules/place/place.service';
 import ProcessService, { BEAT_EVERY_MS } from '@/modules/process/process.service';
 import { WatchKeeper } from '@/modules/watch/watch.keeper';
@@ -64,8 +66,8 @@ async function main(): Promise<void> {
     repeat('The other places', PLACES_EVERY_MS, () => PlaceService.round(new Date(), Date.now() - startedAt > SETTLED_MS), shutdown.signal),
     repeat('The open ports', OUTSIDE_EVERY_MS, () => lookFromOutside(new Date(), shutdown.signal), shutdown.signal),
     repeat('The providers', COLLECT_EVERY_MS, () => CloudService.round(), shutdown.signal),
-    repeat('The collected messages', COLLECT_EVERY_MS, async () => { await tellCollected(); await tellMonth(); await tellWeek(); }, shutdown.signal),
-    repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); await tidyChanges(); await PlaceService.tidy(); await HistoryService.summarize(); await HostService.summarize(); await EventService.tidy(); }, shutdown.signal),
+    repeat('The collected messages', COLLECT_EVERY_MS, async () => { await tellCollected(); await tellMonth(); await tellWeek(); await tellMorning(); await ContractService.round(); }, shutdown.signal),
+    repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); await tidyChanges(); await PlaceService.tidy(); await HistoryService.summarize(); await HostService.summarize(); await EventService.tidy(); await DeployerService.tidy(); }, shutdown.signal),
   ]);
   logger.info('Worker started');
 

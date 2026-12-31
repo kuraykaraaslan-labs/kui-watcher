@@ -64,12 +64,12 @@ export function SiteList() {
             { id: 'check', label: 'Check now', disabled: (row) => row.isPaused, onClick: ({ watchId, site }) => act(() => axiosInstance.post(`/watches/${watchId}/check`), `${site.name} is being checked.`) },
             { id: 'pause', label: 'Pause', hidden: (row) => row.isPaused, onClick: ({ watchId, site }) => act(() => axiosInstance.patch(`/watches/${watchId}`, { isPaused: true }), `${site.name} is paused.`) },
             { id: 'go-on', label: 'Go on', hidden: (row) => !row.isPaused, onClick: ({ watchId, site }) => act(() => axiosInstance.patch(`/watches/${watchId}`, { isPaused: false }), `${site.name} is watched again.`) },
-            { id: 'name', label: 'Name and tags', onClick: ({ site }) => setEditing(site) },
+            { id: 'name', label: 'About the site', onClick: ({ site }) => setEditing(site) },
             { id: 'edit', label: 'Change', href: ({ watchId }) => `/watches/${watchId}/edit` },
           ]}
         />
       ) : <LoadState error={error} />}
-      {editing && <SiteDialog site={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} onDeleted={() => { setEditing(null); reload(); }} />}
+      {editing && <SiteDialog siteId={editing.siteId} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} onDeleted={() => { setEditing(null); reload(); }} />}
       {isAdding && <AddSitesDialog onClose={() => setAdding(false)} onAdded={(text) => { setAdding(false); setMessage({ variant: 'success', text }); reload(); }} />}
     </div>
   );

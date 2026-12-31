@@ -32,7 +32,11 @@ export const AddSitesDTO = RhythmSchema.extend({
 export type AddSitesForm = z.input<typeof AddSitesDTO>;
 export type AddSitesInput = z.output<typeof AddSitesDTO>;
 
-export const SiteDTO = z.object({ name: SiteNameSchema, tags: TagsSchema });
+/** `steps` go out with a message, `notes` stay in the panel. */
+export const NotesFields = { steps: z.string().trim().max(2_000, 'Use at most 2000 letters'), notes: z.string().trim().max(10_000, 'Use at most 10000 letters') };
+/** What is missing stays as it is. */
+export const SiteDTO = z.object({ name: SiteNameSchema, tags: TagsSchema, hostId: z.union([z.literal('').transform(() => null), z.null(), z.uuid()]).optional(), steps: NotesFields.steps.optional(), notes: NotesFields.notes.optional() });
 export type SiteForm = z.input<typeof SiteDTO>;
 export type SiteInput = z.output<typeof SiteDTO>;
+export type SiteDetails = { siteId: string; name: string; tags: string[]; hostId: string | null; steps: string; notes: string };
 export const SiteParamsDTO = z.object({ siteId: z.uuid() });

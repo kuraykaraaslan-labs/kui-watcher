@@ -1,12 +1,13 @@
 'use client';
 
-import { faFileLines, faGaugeHigh, faGear, faGlobe, faServer, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
+import { faClockRotateLeft, faFileContract, faFileLines, faGaugeHigh, faGear, faGlobe, faServer, faSitemap, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { AppShell, AppSidebar, AppTopBar, type AppSidebarNavItem } from '@kuraykaraaslan/kui-react/app';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { useApi } from '@/libs/axios/use-api';
+import { SearchBox } from '@/modules/search/ui/SearchBox';
 import { BrandLockup, BrandMark } from './Brand';
 import { ThemeToggle } from './ThemeToggle';
 import { UserMenu } from './UserMenu';
@@ -16,8 +17,11 @@ const NAV_ITEMS: AppSidebarNavItem[] = [
   { id: '/', label: 'Overview', href: '/', icon: <FontAwesomeIcon icon={faGaugeHigh} className="h-4 w-4" /> },
   { id: '/sites', label: 'Sites', href: '/sites', icon: <FontAwesomeIcon icon={faGlobe} className="h-4 w-4" /> },
   { id: '/servers', label: 'Servers', href: '/servers', icon: <FontAwesomeIcon icon={faServer} className="h-4 w-4" /> },
+  { id: '/map', label: 'Map', href: '/map', icon: <FontAwesomeIcon icon={faSitemap} className="h-4 w-4" /> },
   { id: '/incidents', label: 'Incidents', href: '/incidents', icon: <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" /> },
+  { id: '/timeline', label: 'Time line', href: '/timeline', icon: <FontAwesomeIcon icon={faClockRotateLeft} className="h-4 w-4" /> },
   { id: '/changes', label: 'Changes', href: '/changes', icon: <FontAwesomeIcon icon={faFileLines} className="h-4 w-4" /> },
+  { id: '/contracts', label: 'Contracts', href: '/contracts', icon: <FontAwesomeIcon icon={faFileContract} className="h-4 w-4" /> },
   { id: '/settings', label: 'Settings', href: '/settings', icon: <FontAwesomeIcon icon={faGear} className="h-4 w-4" /> },
 ];
 
@@ -52,6 +56,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       topbar={
         <AppTopBar
           end={[
+            { id: 'search', node: <SearchBox /> },
             { id: 'theme', node: <ThemeToggle /> },
             { id: 'user', node: <UserMenu /> },
           ]}

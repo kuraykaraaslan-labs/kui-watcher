@@ -19,8 +19,8 @@ It answers three questions, each at an interval of its own, from every 30 second
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.png">
-    <img src="docs/assets/overview.png" alt="The overview: two sites of one server are down and form one incident, four are up" width="800">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/incident-dark.png">
+    <img src="docs/assets/incident.png" alt="An incident: three sites of one server are down, and just before that the server was started again" width="800">
   </picture>
 </p>
 
@@ -44,7 +44,10 @@ A monitor that sits on the machine it watches goes down together with it. One th
 | **More than sites** | Certificates, registrations of domains, DNS records, ports, and jobs that have to call in ("did the backup run?") |
 | **What is new** | Pages compared word by word, feeds, sitemaps, prices and other values, files, releases on GitHub and npm; a browser for pages that need one |
 | **Servers** | A small agent without orders tells about disks, memory, services, PostgreSQL, Redis, WireGuard, OpenVPN, containers, updates and backups. "Full in 3 days" and not "81%" |
+| | Tells when a firewall rule, an open port, a login, an account, a key or an important file is not as you agreed |
 | **Incidents** | Grouped by cause; dependencies between watches; planned maintenance, once or repeated; "I know"; notes |
+| | "What to do when it is down" goes out with the message; the page of the incident shows what happened in the ten minutes before it |
+| **Control room** | A map of what runs where, one time line of everything, search, contracts with a reminder, a screen for the wall, and a mail in the morning only if there is something new |
 | **Messages** | E-mail, Telegram, Slack, WhatsApp, signed webhooks, and a telephone call through Twilio or Netgsm |
 | | By tag or per watch, with quiet hours in which only "down" is told, reminders, and a test button for each channel |
 | **History** | Uptime over months, reports, a status page and badges to share; a second place that confirms a failure |

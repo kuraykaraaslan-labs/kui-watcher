@@ -40,6 +40,14 @@ export class Host {
   @Column({ type: 'varchar', array: true, default: () => `'{}'` })
   topics: string[];
 
+  /** What to do when it is down. It goes out with the message. */
+  @Column({ type: 'varchar', default: '' })
+  steps: string;
+
+  /** For the panel only. */
+  @Column({ type: 'varchar', default: '' })
+  notes: string;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 }

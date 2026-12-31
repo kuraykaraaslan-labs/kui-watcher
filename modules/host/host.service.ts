@@ -26,7 +26,7 @@ import { hashOf } from './host.outside';
 import { keepState } from './host.state.keeper';
 import HostStateService from './host.state.service';
 import { itemKey, rulesFor, serviceTopic, STATES, titleOfTopic, topicOf, topicsIn, unitTopic } from './host.topics';
-import { MB, SILENT_SECONDS, type Course, type HostCourses, type HostDetails, type HostInput, type HostReportInput, type HostRow, type HostTopic, type HostWatchInput, type Lines, type ReportsInput, type Window } from './host.types';
+import { MB, SILENT_SECONDS, type Course, type HostCourses, type HostDetails, type HostInput, type HostNotes, type HostReportInput, type HostRow, type HostTopic, type HostWatchInput, type Lines, type ReportsInput, type Window } from './host.types';
 
 const DAY_MS = 86_400_000;
 const KEEP_REPORTS_DAYS = 14;
@@ -83,7 +83,7 @@ export default class HostService {
       ...(needing.has('mysql') ? [{ title: 'MySQL needs a user that may only read the state. Put its name and password into a file, and enter it as "mysql": {"defaultsFile": "…"} in', command: '/etc/kui-watcher-agent/config.json' }] : []),
     ];
     return {
-      ...this.rowOf(host, watches), about, agent, hasRoot: latest?.hasRoot ?? false, unread: latest?.unread ?? [], busiest: latest?.busiest ?? { memory: [], cpu: [] }, offers, hints,
+      ...this.rowOf(host, watches), steps: host.steps, notes: host.notes, about, agent, hasRoot: latest?.hasRoot ?? false, unread: latest?.unread ?? [], busiest: latest?.busiest ?? { memory: [], cpu: [] }, offers, hints,
       outside: { offered: [...new Set([host.address ?? '', ...(about?.addresses ?? [])])].filter(isPublicAddress), chosen: watches.find(({ health }) => health!.topic === 'OUTSIDE')?.health?.addresses ?? [] },
       units: Object.keys(latest?.units ?? {}).filter((name) => !watched.has(unitTopic(name))).sort(),
     };
@@ -127,6 +127,10 @@ export default class HostService {
       await AuditLogService.record({ userId, action: 'HOST_ADDED', target: name }, manager);
     }).catch((error: unknown) => { throw isUniqueViolation(error) ? new AppError(HostMessages.EXISTS, 409) : error; });
     return { hostId, token };
+  }
+
+  static async describe(hostId: string, { steps, notes }: HostNotes, userId: string): Promise<void> {
+    await this.edit(hostId, userId, 'HOST_CHANGED', (manager) => manager.update(Host, { hostId }, { steps, notes }));
   }
 
   static async renew(hostId: string, userId: string): Promise<{ token: string }> {

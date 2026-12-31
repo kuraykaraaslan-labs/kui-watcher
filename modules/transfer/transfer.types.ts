@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { WatchKindEnum } from '@/modules/watch/watch.types';
-import { SiteNameSchema, TagsSchema } from '@/modules/site/site.dto';
+import { NotesFields, SiteNameSchema, TagsSchema } from '@/modules/site/site.dto';
 
 export const FILE_VERSION = 1;
 const MOST_WATCHES = 5_000;
@@ -13,7 +13,7 @@ export const TransferSchema = z.object({
   kind: z.literal('kui-watcher', 'This is not a file of kui-watcher'),
   version: z.literal(FILE_VERSION, 'This file is of another version'),
   exportedAt: z.iso.datetime(),
-  sites: z.array(z.object({ name: SiteNameSchema, tags: TagsSchema })).max(MOST_WATCHES),
+  sites: z.array(z.object({ name: SiteNameSchema, tags: TagsSchema, steps: NotesFields.steps.default(''), notes: NotesFields.notes.default('') })).max(MOST_WATCHES),
   watches: z.array(z.object({
     id: z.string().min(1).max(100),
     site: SiteNameSchema,

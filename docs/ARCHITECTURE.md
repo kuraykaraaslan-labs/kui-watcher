@@ -189,6 +189,8 @@ the ports that open from outside are tried by the fetcher, and the rules of a pr
 | `agreed_state` | What was confirmed, by whom and when, with all earlier versions | Always |
 | `cloud_account` | A connected provider, its token encrypted | Until deleted |
 | `event` | Logins, use of root rights, restarts of servers | 1 year |
+| `deployment` | Deployments that a kui-deployer told of, for the time line | 1 year |
+| `contract` | What costs money or ends, entered by hand | Until deleted |
 | `api_key`, `deployer` | Keys for programs as their hash; a connected kui-deployer with its last answer | Until deleted |
 | `channel`, `delivery` | Ways to tell somebody, and whether it arrived | Deliveries 90 days |
 

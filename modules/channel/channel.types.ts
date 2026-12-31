@@ -52,7 +52,7 @@ export const TelegramChatSchema = z.object({ id: z.string(), name: z.string() })
 export type TelegramChat = z.infer<typeof TelegramChatSchema>;
 export type ChannelRow = Omit<SafeChannel, 'lastSentAt' | 'lastErrorAt'> & { lastSentAt: string | null; lastErrorAt: string | null };
 
-export const DeliveryKindEnum = z.enum(['DOWN', 'UP', 'REMINDER', 'SLOW', 'TEST', 'CHANGE', 'UNREADABLE', 'READABLE', 'ENDING', 'ONE_PLACE', 'PLACE', 'MONTHLY', 'WEEKLY', 'ATTENTION']);
+export const DeliveryKindEnum = z.enum(['DOWN', 'UP', 'REMINDER', 'SLOW', 'TEST', 'CHANGE', 'UNREADABLE', 'READABLE', 'ENDING', 'ONE_PLACE', 'PLACE', 'MONTHLY', 'WEEKLY', 'MORNING', 'ATTENTION']);
 export type DeliveryKind = z.infer<typeof DeliveryKindEnum>;
 /** COLLECTED: it went out as a part of a later message, because there were many. */
 export const DeliveryStatusEnum = z.enum(['WAITING', 'SENT', 'FAILED', 'COLLECTED']);

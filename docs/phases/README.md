@@ -20,7 +20,7 @@ only when every line under "Done when" has been checked for real.
 | 12 | [Server health](12-server-health.md) | A small agent tells how each server and its services are | 4 | Being tried on real services |
 | 13 | [Firewall and network](13-firewall-and-network.md) | Open is what should be open, and nothing else | 5, 12 | Built, 31 December 2026; not yet tried on a real server or with a provider |
 | 14 | [Security events](14-security-events.md) | Logins, keys and important files are watched | 12, 13 | Built, 31 December 2026; a real week is still to come |
-| 15 | [Control room](15-control-room.md) | What runs where, and what changed before it failed | 11, 12 | Planned |
+| 15 | [Control room](15-control-room.md) | What runs where, and what changed before it failed | 11, 12 | Built, 31 December 2026; real outages and a real new server are still to come |
 
 **Order:** 1 to 4 make the first useful version (uptime). Then two ways lead on, and either can go first: 5 and 6 (changes on
 pages of others), or 12 and 13 (own servers). 13 needs only the comparison of phase 5. Phase 15 comes last, because it

@@ -13,6 +13,7 @@ import { stateRank, WatchStateBadge } from '@/modules/watch/ui/WatchStateBadge';
 import { shownValue, unitTopic } from '../host.topics';
 import type { HostDetails } from '../host.types';
 import { HostCharts } from './HostCharts';
+import { HostNotesCard } from './HostNotesCard';
 import { InstallCard } from './InstallCard';
 import { OutsideCard } from './OutsideCard';
 import { StateCards } from './StateCards';
@@ -93,6 +94,7 @@ export function HostDetail({ hostId }: { hostId: string }) {
         </Card>
       )}
       {host.seenAt && <HostCharts hostId={hostId} topics={['LOAD', 'MEMORY', 'DISKS', 'POWER']} title="Course" />}
+      <HostNotesCard key={`${host.steps} ${host.notes}`} hostId={hostId} steps={host.steps} notes={host.notes} onSaved={reload} />
       <Card title="About it">
         <DescriptionList columns={2} layout="stacked" items={[
           { label: 'Last report', value: host.seenAt && <Time value={host.seenAt} /> },

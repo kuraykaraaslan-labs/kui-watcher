@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SafeDeliverySchema, type DeliveryRow } from '@/modules/channel/channel.types';
 import { DeploymentSchema } from '@/modules/deployer/deployer.types';
+import type { AroundRow } from '@/modules/timeline/timeline.types';
 import { CheckReasonEnum } from '@/modules/watch/watch.types';
 
 export const SafeIncidentSchema = z.object({
@@ -20,12 +21,14 @@ export const SafeIncidentSchema = z.object({
 });
 export type SafeIncident = z.infer<typeof SafeIncidentSchema>;
 export const IncidentDetailsSchema = SafeIncidentSchema.extend({ deliveries: SafeDeliverySchema.array() });
-export type IncidentDetails = z.infer<typeof IncidentDetailsSchema>;
+/** `help`: what the owner wrote beside the sites and servers. `before`: what happened in the minutes before it. */
+type Around = { help: { name: string; steps: string; notes: string }[]; before: AroundRow[] };
+export type IncidentDetails = z.infer<typeof IncidentDetailsSchema> & Around;
 
 type AsText<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] extends Date | null ? string | null : T[K] };
 export type IncidentWatchRow = AsText<SafeIncident['watches'][number]>;
 export type IncidentRow = Omit<AsText<SafeIncident>, 'watches'> & { watches: IncidentWatchRow[] };
-export type IncidentDetailsRow = IncidentRow & { deliveries: DeliveryRow[] };
+export type IncidentDetailsRow = IncidentRow & Around & { deliveries: DeliveryRow[] };
 
 export const ListIncidentsDTO = z.object({ page: z.coerce.number().int().min(1).max(10_000).default(1), limit: z.coerce.number().int().min(1).max(100).default(25) });
 export const IncidentParamsDTO = z.object({ incidentId: z.uuid() });

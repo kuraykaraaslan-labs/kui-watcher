@@ -11,10 +11,12 @@ import { Channel } from '@/modules/channel/entities/Channel';
 import { Delivery } from '@/modules/channel/entities/Delivery';
 import DeployerService from '@/modules/deployer/deployer.service';
 import MaintenanceService from '@/modules/maintenance/maintenance.service';
+import type { Host } from '@/modules/host/entities/Host';
 import { Site } from '@/modules/site/entities/Site';
 import { User } from '@/modules/user/entities/User';
 import { Watch } from '@/modules/watch/entities/Watch';
 import type { CheckReason } from '@/modules/watch/watch.types';
+import TimelineService from '@/modules/timeline/timeline.service';
 import { Incident } from './entities/Incident';
 import { IncidentWatch } from './entities/IncidentWatch';
 import IncidentMessages from './incident.messages';
@@ -42,7 +44,7 @@ export default class IncidentService {
     await this.lock(manager);
     const { watchId, siteId, name, url } = watch;
     const site = await manager.findOneByOrFail(Site, { siteId });
-    const incidentId = (await this.ofParent(manager, watch)) ?? (await this.ofServer(manager, watch, since)) ?? (await this.collecting(manager, site.tags, since, now));
+    const incidentId = (await this.ofParent(manager, watch)) ?? (await this.ofServer(manager, watch, site.hostId, since)) ?? (await this.collecting(manager, site.tags, since, now));
     await manager.insert(IncidentWatch, { incidentWatchId: randomUUID(), incidentId, watchId, siteName: site.name, watchName: name, url, downSince: since, reason, detail });
   }
 
@@ -88,7 +90,12 @@ export default class IncidentService {
     const incident = await (await systemRepository(Incident)).findOne({ where: { incidentId }, relations: { watches: true }, order: { watches: { downSince: 'ASC', siteName: 'ASC' } } });
     if (!incident) throw new AppError(IncidentMessages.NOT_FOUND, 404);
     const deliveries = await (await systemRepository(Delivery)).find({ where: { incidentId }, relations: { channel: true }, order: { createdAt: 'ASC' } });
-    return IncidentDetailsSchema.parse({ ...incident, deliveries: deliveries.map((delivery) => ({ ...delivery, channelName: delivery.channel.name })) });
+    const manager = (await systemDataSource()).manager;
+    const watchIds = incident.watches.flatMap(({ watchId }) => watchId ?? []);
+    return {
+      ...IncidentDetailsSchema.parse({ ...incident, deliveries: deliveries.map((delivery) => ({ ...delivery, channelName: delivery.channel.name })) }),
+      help: await this.help(manager, watchIds), before: await TimelineService.around(manager, { incidentId, openedAt: incident.openedAt, watchIds, project: incident.deployment?.project ?? null }),
+    };
   }
 
   static async change(incidentId: string, { isAcknowledged, note }: ChangeIncidentInput, userId: string): Promise<void> {
@@ -119,13 +126,13 @@ export default class IncidentService {
   }
 
   /** A server that is away, and what is on it, are one incident. The other way round, and for a single service, only if both began together: what is down for days says nothing about today. */
-  private static async ofServer(manager: EntityManager, { watchId, hostId, serverAddress }: Watch, since: Date): Promise<string | null> {
+  private static async ofServer(manager: EntityManager, { watchId, hostId, serverAddress }: Watch, placedAt: string | null, since: Date): Promise<string | null> {
     const [row]: { incidentId: string }[] = await manager.query(
-      `SELECT i."incidentId" FROM "incident_watch" i JOIN "watch" w ON w."watchId" = i."watchId" LEFT JOIN "host" h ON h."hostId" = coalesce(w."hostId", $2)
+      `SELECT i."incidentId" FROM "incident_watch" i JOIN "watch" w ON w."watchId" = i."watchId" JOIN "site" s ON s."siteId" = w."siteId" LEFT JOIN "host" h ON h."hostId" = coalesce(w."hostId", $2)
        WHERE i."upSince" IS NULL AND w."watchId" <> $1
-         AND (w."hostId" = $2 OR (h."hostId" IS NOT NULL AND (h."address" = coalesce(w."serverAddress", $3) OR h."about"->'addresses' ? coalesce(w."serverAddress", $3))))
+         AND (w."hostId" = $2 OR (h."hostId" = $5 AND coalesce(w."hostId", s."hostId") = $5) OR (h."hostId" IS NOT NULL AND (h."address" = coalesce(w."serverAddress", $3) OR h."about"->'addresses' ? coalesce(w."serverAddress", $3))))
          AND (i."reason" = 'SILENT' OR i."downSince" BETWEEN $4::timestamptz - interval '5 minutes' AND $4::timestamptz + interval '5 minutes')
-       ORDER BY i."reason" = 'SILENT' DESC, i."downSince" LIMIT 1`, [watchId, hostId, serverAddress, since]);
+       ORDER BY i."reason" = 'SILENT' DESC, i."downSince" LIMIT 1`, [watchId, hostId, serverAddress, since, hostId ?? placedAt]);
     return row?.incidentId ?? null;
   }
 
@@ -163,7 +170,7 @@ export default class IncidentService {
     if (!incident.plannedUntil && await this.isWorthWaiting(manager, incident, now.getTime() - incident.confirmedAt.getTime())) return;
     await manager.update(Incident, { incidentId: incident.incidentId }, { announcedAt: now });
     const channels = (await ChannelService.forWatches(manager, incident.watches.flatMap(({ watchId }) => watchId ?? []))).map(({ channel }) => channel);
-    await ChannelService.queue(manager, channels, IncidentMessages.down(this.about(incident)), incident.incidentId, now);
+    await ChannelService.queue(manager, channels, IncidentMessages.down(await this.withSteps(manager, incident)), incident.incidentId, now);
   }
 
   /** While everything that is down is being deployed, nobody is told. */
@@ -193,11 +200,24 @@ export default class IncidentService {
     // One that still waits, for example for the end of the quiet hours, is not followed by another one.
     const due = [...newest.values()].filter(({ channel, createdAt, deliveryStatus }) => channel.isActive && channel.remindMinutes !== null && deliveryStatus !== 'WAITING' && now.getTime() - createdAt.getTime() >= channel.remindMinutes * 60_000);
     let message: Message | undefined;
-    for (const { channel } of due) await ChannelService.queue(manager, [channel], message ??= IncidentMessages.reminder(this.about(incident), now), incident.incidentId, now);
+    for (const { channel } of due) await ChannelService.queue(manager, [channel], message ??= IncidentMessages.reminder(await this.withSteps(manager, incident), now), incident.incidentId, now);
+  }
+
+  /** What was written beside the sites and servers of these watches. */
+  private static async help(manager: EntityManager, watchIds: string[]): Promise<{ name: string; steps: string; notes: string }[]> {
+    const watches = await manager.find(Watch, { where: { watchId: In(watchIds) }, relations: { site: true, server: true }, order: { site: { name: 'ASC' } } });
+    const places = new Map<string, Host | Site>(watches.flatMap(({ site, server }) => [...(server ? [[server.hostId, server] as const] : []), [site.siteId, site] as const]));
+    return [...places.values()].filter(({ steps, notes }) => steps || notes).map(({ name, steps, notes }) => ({ name, steps, notes }));
+  }
+
+  /** With the steps for what is still down. */
+  private static async withSteps(manager: EntityManager, incident: Incident) {
+    const help = await this.help(manager, incident.watches.flatMap(({ watchId, upSince }) => (watchId && !upSince ? [watchId] : [])));
+    return { ...this.about(incident), steps: help.flatMap(({ name, steps }) => (steps ? [{ name, steps }] : [])) };
   }
 
   private static about(incident: Incident) {
     const watches = [...incident.watches].sort((a, b) => a.siteName.localeCompare(b.siteName));
-    return { ...incident, watches, link: linkOf(`/incidents/${incident.incidentId}`), timeZone: serverEnv().TIME_ZONE };
+    return { ...incident, watches, steps: [], link: linkOf(`/incidents/${incident.incidentId}`), timeZone: serverEnv().TIME_ZONE };
   }
 }

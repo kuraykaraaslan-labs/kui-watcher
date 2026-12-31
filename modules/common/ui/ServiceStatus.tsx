@@ -26,6 +26,7 @@ export function ServiceStatus() {
   }, []);
 
   if (failed) return <AlertBanner variant="error" message="The state of the services could not be read." />;
+  if (health && SERVICES.every(([key]) => !health[key] || health[key] === 'ok')) return <p className="text-sm text-text-secondary">Running: {SERVICES.filter(([key]) => health[key]).map(([, label]) => label).join(', ')}.</p>;
   return (
     <div className="space-y-4">
       {health?.status === 'down' && <AlertBanner variant="error" title="Nothing is being checked" message="The worker, the fetcher and the database are all needed for that." />}
