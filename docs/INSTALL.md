@@ -126,6 +126,31 @@ mail-rcpt = "you@example.com"
 It writes after three failures in a row, and once when kui-watcher is back. If a machine already runs the `watch.sh` of kui-deployer,
 one more line with the address in its list of sites does the same.
 
+## A second place
+
+With a small program on a server at another provider, "down" is said only when a site fails there too. It also watches kui-watcher itself, so
+that machine does not need the script above. Add the place in the panel under Settings, "Other places"; it shows the token once. Then, on your own
+computer with Node 24, and on that server as root:
+
+```bash
+npm ci && npm run build:place                                   # writes dist/kui-watcher-place.mjs
+scp dist/kui-watcher-place.mjs server/outside/{place.sh,kui-watcher-place.service} root@other.example.com:place/
+```
+
+```bash
+cat > place/settings <<'END'
+PANEL_URL='https://watcher.example.com'
+PLACE_TOKEN='the token that the panel showed'
+SMTP_URL='smtps://name:password@mail.example.com:465'
+MAIL_FROM='watchman@example.com'
+MAIL_TO='you@example.com'
+END
+bash place/place.sh place/settings && rm place/settings
+```
+
+The three lines for the mail may be left out; then nobody is told if kui-watcher itself is away. `bash place/place.sh` without settings
+installs a newer version, and `--remove` takes everything away again.
+
 ## Where things are
 
 | Place | Holds |

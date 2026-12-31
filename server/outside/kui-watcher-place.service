@@ -1,0 +1,39 @@
+[Unit]
+Description=Looks at the sites of kui-watcher from another place, and at kui-watcher itself
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=kui-watcher-place
+EnvironmentFile=/etc/kui-watcher-place/env
+ExecStart=/opt/kui-watcher-place/node/bin/node /opt/kui-watcher-place/kui-watcher-place.mjs
+Restart=always
+RestartSec=10
+Nice=5
+MemoryMax=250M
+TasksMax=100
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/etc/kui-watcher-place
+
+[Install]
+WantedBy=multi-user.target

@@ -27,6 +27,12 @@ it('every script is valid bash', () => {
   for (const script of scripts) execFileSync('bash', ['-n', script]);
 });
 
+it('the watcher and the second place bring the same Node', () => {
+  const [one, other] = ['install.sh', 'outside/place.sh'].map((name) => readFileSync(path.join(here, name), 'utf8').match(/^NODE\w*=.+$/gm));
+  expect(one).toHaveLength(2);
+  expect(other).toEqual(one);
+});
+
 it.each(['fetcher', 'browser'])('the %s gets no file with secrets, and does not run without its firewall', (name) => {
   const unit = readFileSync(path.join(here, `etc/kui-watcher-${name}.service`), 'utf8');
   expect(unit).toContain(`EnvironmentFile=/etc/kui-watcher/${name}.env\n`);

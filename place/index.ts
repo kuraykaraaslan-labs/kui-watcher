@@ -77,10 +77,14 @@ async function main(): Promise<void> {
 
   logger.info(`Place started, for ${PANEL_URL}`);
   if (!SMTP_URL) logger.warn('Without SMTP_URL nobody is told if the watcher itself is away');
+  let hasAnswered = false;
   while (!signal.aborted) {
     let problem: string | null = null;
     try {
       const { tasks, isWell } = WorkSchema.parse(await (await call('work', { version, canTell: SMTP_URL !== '', canWait: badSince === null }, HOLD_SECONDS * 1000 + CALL_MS)).json());
+      // The installer waits for this line.
+      if (!hasAnswered) logger.info('The panel answers');
+      hasAnswered = true;
       for (const task of tasks) {
         const work = perform(task).catch((error: unknown) => { if (!signal.aborted) logger.warn('A result could not be handed over', error); }).finally(() => working.delete(work));
         working.add(work);
