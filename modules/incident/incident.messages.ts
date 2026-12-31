@@ -32,6 +32,8 @@ function deploymentLine({ deployment, openedAt, timeZone }: About): string {
   return `${deploymentName(deployment)}, ${when}.`;
 }
 
+/** Something of a server is not well, but the server is there. */
+const isTrouble = (watches: Failed[]): boolean => watches.every(({ reason }) => reason === 'HOST' || reason === 'SERVICE' || reason === 'LIMIT');
 function subjectOf(watches: Failed[], what: string): string {
   const sites = [...new Set(watches.map(({ siteName }) => oneLine(siteName)))];
   return sites.length === 1 ? `${sites[0]} ${what.replace('#', 'is')}` : `${sites.length} sites ${what.replace('#', 'are')}: ${sites.slice(0, 3).join(', ')}${sites.length > 3 ? ` and ${sites.length - 3} more` : ''}`;
@@ -51,14 +53,16 @@ const listOf = (watches: Failed[]): string => [
 
 const IncidentMessages = {
   NOT_FOUND: 'This incident no longer exists.',
-  down: (about: About): Message => message('DOWN', subjectOf(about.watches, '# down'), [`Since ${clock(about.openedAt, about.timeZone)}:`, listOf(about.watches), deploymentLine(about), `Incident: ${about.link}`], dataOf(about)),
+  down: (about: About): Message => message('DOWN', subjectOf(about.watches, isTrouble(about.watches) ? '# in trouble' : '# down'), [`Since ${clock(about.openedAt, about.timeZone)}:`, listOf(about.watches), deploymentLine(about), `Incident: ${about.link}`], dataOf(about)),
   reminder: (about: About, now: Date): Message => {
     const still = about.watches.filter(({ upSince }) => upSince === null);
-    return message('REMINDER', subjectOf(still, `# still down after ${duration(about.openedAt, now)}`), [listOf(still), 'To stop these reminders, press "I know" in the panel.', `Incident: ${about.link}`], dataOf({ ...about, watches: still }));
+    return message('REMINDER', subjectOf(still, `# still ${isTrouble(still) ? 'in trouble' : 'down'} after ${duration(about.openedAt, now)}`), [listOf(still), 'To stop these reminders, press "I know" in the panel.', `Incident: ${about.link}`], dataOf({ ...about, watches: still }));
   },
-  up: (about: About): Message => message('UP', subjectOf(about.watches, '# up again'), [`It took ${duration(about.openedAt, about.closedAt!)}, from ${clock(about.openedAt, about.timeZone)} to ${clock(about.closedAt!, about.timeZone)}.`, listOf(about.watches), `Incident: ${about.link}`], dataOf(about)),
+  up: (about: About): Message => message('UP', subjectOf(about.watches, isTrouble(about.watches) ? '# well again' : '# up again'), [`It took ${duration(about.openedAt, about.closedAt!)}, from ${clock(about.openedAt, about.timeZone)} to ${clock(about.closedAt!, about.timeZone)}.`, listOf(about.watches), `Incident: ${about.link}`], dataOf(about)),
   slow: ({ siteName, watchName, url, detail }: Pick<Failed, 'siteName' | 'watchName' | 'url' | 'detail'>, link: string): Message =>
     message('SLOW', `${oneLine(siteName)} is slow`, [`${oneLine(watchName)}: ${detail ?? ''}, three times in a row.`, plainUrl(url), `Watch: ${link}`], { watch: { site: siteName, watch: watchName, url: plainUrl(url), panel: link } }),
+  attention: ({ siteName, watchName, url, detail }: Pick<Failed, 'siteName' | 'watchName' | 'url' | 'detail'>, link: string): Message =>
+    message('ATTENTION', `${oneLine(siteName)} needs attention: ${oneLine(watchName)}`, [detail ?? '', `Watch: ${link}`], { watch: { site: siteName, watch: watchName, url: plainUrl(url), panel: link, detail } }),
 } as const;
 
 export default IncidentMessages;

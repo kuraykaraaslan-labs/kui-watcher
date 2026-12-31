@@ -5,7 +5,7 @@ applyTestServices();
 
 beforeEach(async () => {
   const { systemDataSource } = await import('@/libs/typeorm');
-  await (await systemDataSource()).query('TRUNCATE "user_session", "sso_role", "sso_attempt", "user", "audit_log", "process_heartbeat", "site", "incident", "channel", "maintenance", "deployer" CASCADE');
+  await (await systemDataSource()).query('TRUNCATE "user_session", "sso_role", "sso_attempt", "user", "audit_log", "process_heartbeat", "site", "incident", "channel", "maintenance", "deployer", "host" CASCADE');
   (globalThis as { rateLimitCounters?: Map<string, unknown> }).rateLimitCounters?.clear();
 });
 

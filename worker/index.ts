@@ -8,6 +8,7 @@ import CheckService from '@/modules/check/check.service';
 import DeployerService from '@/modules/deployer/deployer.service';
 import { tellMonth } from '@/modules/history/history.monthly';
 import HistoryService from '@/modules/history/history.service';
+import HostService from '@/modules/host/host.service';
 import IncidentService from '@/modules/incident/incident.service';
 import { tellCollected, tidyChanges } from '@/modules/page/page.keeper';
 import PlaceService from '@/modules/place/place.service';
@@ -57,7 +58,7 @@ async function main(): Promise<void> {
     repeat('The messages', TELL_EVERY_MS, () => deliveries.round(), shutdown.signal),
     repeat('The other places', PLACES_EVERY_MS, () => PlaceService.round(new Date(), Date.now() - startedAt > SETTLED_MS), shutdown.signal),
     repeat('The collected messages', COLLECT_EVERY_MS, async () => { await tellCollected(); await tellMonth(); }, shutdown.signal),
-    repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); await tidyChanges(); await PlaceService.tidy(); await HistoryService.summarize(); }, shutdown.signal),
+    repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); await tidyChanges(); await PlaceService.tidy(); await HistoryService.summarize(); await HostService.summarize(); }, shutdown.signal),
   ]);
   logger.info('Worker started');
 

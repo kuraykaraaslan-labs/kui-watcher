@@ -57,7 +57,7 @@ export function SiteList() {
       {data && error && <AlertBanner variant="warning" message={error} />}
       {data ? (
         <DataTable<WatchListRow>
-          mode="paginated" pageSize={50} columns={COLUMNS} rows={data.items} caption="Watches" rowId={(row) => row.watchId} defaultSort={[{ key: 'watchState', dir: 'asc' }]}
+          mode="paginated" pageSize={50} columns={COLUMNS} rows={data.items.filter(({ watchKind }) => watchKind !== 'HOST')} caption="Watches" rowId={(row) => row.watchId} defaultSort={[{ key: 'watchState', dir: 'asc' }]}
           searchPlaceholder="Name, address, state or tag" emptyMessage="Nothing is watched yet. Add your first sites."
           rowActionsLabel={(row) => `Actions for ${row.site.name}`}
           rowActions={[

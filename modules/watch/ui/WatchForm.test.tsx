@@ -11,7 +11,7 @@ beforeEach(() => { vi.restoreAllMocks(); push.mockClear(); });
 
 const watch: WatchDetails = {
   watchId: '3f1c8a52-7a0e-4a39-9a51-0d9c5d1f7c11', siteId: '3f1c8a52-7a0e-4a39-9a51-0d9c5d1f7c12', name: 'Up', watchKind: 'HTTP', url: 'https://example.com/', intervalSeconds: 90, schedule: null, timeZone: null,
-  settings: { method: 'GET', followRedirects: true, expectedStatus: '200', mustContain: '', mustNotContain: '', slowMs: null }, headerNames: ['X-Key', 'X-Other'], isPaused: false, dependsOnId: null, page: null, source: null, fact: null, endsAt: null, channelIds: null, watchState: 'UP',
+  settings: { method: 'GET', followRedirects: true, expectedStatus: '200', mustContain: '', mustNotContain: '', slowMs: null }, headerNames: ['X-Key', 'X-Other'], isPaused: false, dependsOnId: null, page: null, source: null, fact: null, health: null, endsAt: null, channelIds: null, watchState: 'UP',
   stateSince: '2027-01-01T00:00:00Z', isMeasured: true, nextCheckAt: null, lastCheckAt: null, lastMs: null, lastReason: null, lastDetail: null, site: { siteId: '3f1c8a52-7a0e-4a39-9a51-0d9c5d1f7c12', name: 'example.com', tags: [] }, sample: null,
 };
 

@@ -1,5 +1,7 @@
 import { Check as Constraint, Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import type { FactMemory, FactSettings } from '@/modules/fact/fact.types';
+import { Host } from '@/modules/host/entities/Host';
+import type { Health } from '@/modules/host/host.types';
 import { Site } from '@/modules/site/entities/Site';
 import type { PageMemory, PageSettings } from '@/modules/page/page.types';
 import type { SourceSettings } from '@/modules/source/source.types';
@@ -53,6 +55,18 @@ export class Watch {
 
   @Column({ type: 'jsonb', nullable: true })
   factMemory: FactMemory | null;
+
+  /** Only of HOST. */
+  @Column({ type: 'jsonb', nullable: true })
+  health: Health | null;
+
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  hostId: string | null;
+
+  @ManyToOne(() => Host, { onDelete: 'CASCADE', nullable: true })
+  @JoinColumn({ name: 'hostId' })
+  server: Host | null;
 
   /** A job is found by this when it calls; the address itself is encrypted beside it. */
   @Index({ unique: true })

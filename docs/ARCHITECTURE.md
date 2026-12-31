@@ -143,6 +143,13 @@ mail server as well as on a small virtual machine. Goal: less than 30 MB of memo
 **Not a list of graphs.** A graph answers a question; the alarm must come by itself. So limits have sensible defaults and are
 about what will happen: "the disk is full in 3 days" and not "81%"; "memory was short for 10 minutes" and not a peak.
 
+**How it is judged.** Each thing that a server tells about is a watch of its own (kind `HOST`): its disks, its memory, one
+database, one tunnel. So incidents, channels, dependencies, maintenance and history are the same as for a site. A report makes
+all of them due at once, and they are judged from the database; nothing is fetched. There are two levels: "needs attention" is
+one message, an alarm is an incident. A stopped service must be seen in two reports; the agent sends the second one after 20
+seconds when something changed. What is known about each kind of service stands in one table, `host.topics.ts`: its few values,
+their units and limits.
+
 **Agreed state** is the same machine as section 6: a snapshot, a difference, a message. The first report is shown to the owner,
 who confirms it. Later a difference is either "that was me", which makes it the new agreed state, or an incident.
 
@@ -174,7 +181,7 @@ who confirms it. Later a difference is either "that was me", which makes it the 
 | `incident` | Start, end, cause, messages sent | Always |
 | `snapshot` | Cleaned text, compressed, by hash | The last 50 per watch, and those with a change that was kept |
 | `change` | From, to, amount, read or not | Always |
-| `host`, `host_report` | Servers with the hash of their token; their reports | Until deleted; 14 days, then by hour 90 days, by day always |
+| `host`, `host_report`, `host_summary` | Servers with the hash of their token and the newest report; the values of each minute; the least, usual and most of each hour and day | Until deleted; 14 days; 90 days and always |
 | `agreed_state` | What was confirmed, by whom and when, with all earlier versions | Always |
 | `event` | Logins, restarts, deployments, changes | 1 year |
 | `api_key`, `deployer` | Keys for programs as their hash; a connected kui-deployer with its last answer | Until deleted |

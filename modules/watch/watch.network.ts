@@ -8,7 +8,7 @@ const FRESH_MS = 3_000;
 export const REFERENCE_MS = 8_000;
 
 /** Failures that look the same whether the site is away or our own network is. */
-const DOUBTFUL: CheckReason[] = ['NAME_NOT_FOUND', 'NAME_FAILED', 'CONNECTION_REFUSED', 'UNREACHABLE', 'CONNECTION_LOST', 'TIMEOUT'];
+const DOUBTFUL: CheckReason[] = ['NAME_NOT_FOUND', 'NAME_FAILED', 'CONNECTION_REFUSED', 'UNREACHABLE', 'CONNECTION_LOST', 'TIMEOUT', 'SILENT'];
 
 let last: { at: number; works: Promise<boolean> } | undefined;
 

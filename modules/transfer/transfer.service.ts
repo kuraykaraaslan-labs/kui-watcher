@@ -1,5 +1,5 @@
 import 'server-only';
-import type { EntityManager } from 'typeorm';
+import { IsNull, type EntityManager } from 'typeorm';
 import type { z } from 'zod';
 import { AppError } from '@/libs/app-error';
 import { hashToken, randomToken } from '@/libs/crypto';
@@ -36,16 +36,17 @@ function formOf(watch: Watch, withSecrets: boolean): Record<string, unknown> {
 const keyOf = (site: string, { watchKind, url }: Pick<Watch, 'watchKind' | 'url'>, name: unknown): string => JSON.stringify([site, watchKind, url, name]);
 
 export default class TransferService {
+  // Those of our own servers are not in the file: they belong to an agent, whose token is shown only once.
   /** Without secrets the values of headers stay here, and jobs get another address in the other installation. */
   static async export(withSecrets: boolean, userId: string, now = new Date()): Promise<TransferFile> {
     const sites = await (await systemRepository(Site)).find({ order: { name: 'ASC' } });
-    const watches = await (await systemRepository(Watch)).find({ relations: { site: true }, order: { site: { name: 'ASC' }, createdAt: 'ASC', watchId: 'ASC' } });
+    const watches = await (await systemRepository(Watch)).find({ relations: { site: true }, where: { hostId: IsNull() }, order: { site: { name: 'ASC' }, createdAt: 'ASC', watchId: 'ASC' } });
     const channels = new Map((await (await systemRepository(Channel)).find()).map(({ channelId, name }) => [channelId, name]));
     if (withSecrets) await AuditLogService.record({ userId, action: 'WATCHES_EXPORTED', target: `${watches.length} watches` });
     return {
       kind: 'kui-watcher', version: FILE_VERSION, exportedAt: now.toISOString(), sites: sites.map(({ name, tags }) => ({ name, tags })),
       watches: watches.map((watch) => ({
-        id: watch.watchId, site: watch.site.name, watchKind: watch.watchKind, url: watch.url, isPaused: watch.isPaused, dependsOn: watch.dependsOnId,
+        id: watch.watchId, site: watch.site.name, watchKind: watch.watchKind as TransferWatch['watchKind'], url: watch.url, isPaused: watch.isPaused, dependsOn: watch.dependsOnId,
         channels: watch.channelIds && watch.channelIds.flatMap((id) => channels.get(id) ?? []), settings: formOf(watch, withSecrets), beatSecret: withSecrets ? FactService.beatSecretOf(watch) : null,
       })),
     };

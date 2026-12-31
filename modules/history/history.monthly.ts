@@ -44,7 +44,7 @@ export async function tellMonth(now = new Date()): Promise<void> {
     if (await manager.existsBy(Delivery, { deliveryKind: 'MONTHLY', createdAt: MoreThanOrEqual(dueAt) })) return;
     const channels = await manager.findBy(Channel, { isActive: true, isMonthly: true, channelKind: 'EMAIL' });
     if (channels.length === 0) return;
-    const watches = (await manager.find(Watch, { relations: { site: true }, where: { isPaused: false } })).filter(({ watchKind }) => !isPublished(watchKind));
+    const watches = (await manager.find(Watch, { relations: { site: true }, where: { isPaused: false } })).filter(({ watchKind, health }) => !isPublished(watchKind) && (!health || health.topic === 'REPORTS'));
     const spans = await HistoryService.spans(watches.map(({ watchId }) => watchId), from);
     const known = watches.filter(({ watchId }) => spans.get(watchId)!.some(({ since }) => since < to));
     if (known.length === 0) return;

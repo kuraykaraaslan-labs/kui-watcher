@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { FactKindEnum, FactSettingsSchema } from '@/modules/fact/fact.types';
 import { FetchFailureEnum, FetchMethodEnum } from '@/modules/fetcher/fetcher.types';
+import { HealthSchema } from '@/modules/host/host.types';
 import { PageSettingsSchema } from '@/modules/page/page.types';
 import { SourceKindEnum, SourceSettingsSchema } from '@/modules/source/source.types';
 
-export const WatchKindEnum = z.enum(['HTTP', 'PAGE', ...SourceKindEnum.options, ...FactKindEnum.options]);
+export const WatchKindEnum = z.enum(['HTTP', 'PAGE', ...SourceKindEnum.options, ...FactKindEnum.options, 'HOST']);
 export type WatchKind = z.infer<typeof WatchKindEnum>;
 /** What others publish: it is read or not, but never "down", and what is new goes into the inbox. */
 export const isPublished = (kind: string): boolean => kind === 'PAGE' || (SourceKindEnum.options as string[]).includes(kind);
@@ -20,7 +21,9 @@ export const CheckReasonEnum = z.enum([...FetchFailureEnum.options, 'STATUS', 'T
   /** Only of pages: they could not be compared. */
   'BLOCKED', 'NEEDS_LOGIN', 'ALMOST_EMPTY', 'PART_MISSING', 'NOT_A_PAGE', 'ROBOTS', 'PATTERN',
   /** Only of facts. */
-  'GREETING', 'RECORD', 'NAME_ENDED', 'NO_END', 'JOB_MISSING', 'JOB_FAILED', 'JOB_STUCK', 'NO_BEAT']);
+  'GREETING', 'RECORD', 'NAME_ENDED', 'NO_END', 'JOB_MISSING', 'JOB_FAILED', 'JOB_STUCK', 'NO_BEAT',
+  /** Only of our own servers. */
+  'SILENT', 'NO_REPORT', 'HOST', 'SERVICE', 'LIMIT']);
 export type CheckReason = z.infer<typeof CheckReasonEnum>;
 
 /** What makes an answer good. Kept as JSON, because each kind of watch has its own. */
@@ -63,6 +66,8 @@ export const SafeWatchSchema = z.object({
   source: SourceSettingsSchema.nullable(),
   /** Only of the facts: a certificate, a name, a record, a port, a job. */
   fact: FactSettingsSchema.nullable(),
+  /** Only of HOST: which server, and what of it. */
+  health: HealthSchema.nullable(),
   /** When the certificate or the registration ends. */
   endsAt: z.date().nullable(),
   headerNames: z.array(z.string()),

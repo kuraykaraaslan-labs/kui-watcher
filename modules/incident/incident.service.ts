@@ -42,7 +42,7 @@ export default class IncidentService {
     await this.lock(manager);
     const { watchId, siteId, name, url } = watch;
     const site = await manager.findOneByOrFail(Site, { siteId });
-    const incidentId = (await this.ofParent(manager, watch)) ?? (await this.collecting(manager, site.tags, since, now));
+    const incidentId = (await this.ofParent(manager, watch)) ?? (await this.ofServer(manager, watch, since)) ?? (await this.collecting(manager, site.tags, since, now));
     await manager.insert(IncidentWatch, { incidentWatchId: randomUUID(), incidentId, watchId, siteName: site.name, watchName: name, url, downSince: since, reason, detail });
   }
 
@@ -64,7 +64,7 @@ export default class IncidentService {
   static async gotSlow(manager: EntityManager, watch: Watch, detail: string | null, now: Date): Promise<void> {
     const site = await manager.findOneByOrFail(Site, { siteId: watch.siteId });
     if (await MaintenanceService.until(manager, site.tags, now)) return;
-    const message = IncidentMessages.slow({ siteName: site.name, watchName: watch.name, url: watch.url, detail }, linkOf(`/watches/${watch.watchId}`));
+    const message = IncidentMessages[watch.watchKind === 'HOST' ? 'attention' : 'slow']({ siteName: site.name, watchName: watch.name, url: watch.url, detail }, linkOf(`/watches/${watch.watchId}`));
     await ChannelService.queue(manager, (await ChannelService.forWatches(manager, [watch.watchId])).map(({ channel }) => channel), message, null, now);
   }
 
@@ -116,6 +116,22 @@ export default class IncidentService {
       parentId = (await manager.findOneBy(Watch, { watchId: parentId }))?.dependsOnId ?? null;
     }
     return null;
+  }
+
+  /** A server that is away, and what is on it, are one incident. The other way round, and for a single service, only if both began together: what is down for days says nothing about today. */
+  private static async ofServer(manager: EntityManager, { watchId, hostId, serverAddress }: Watch, since: Date): Promise<string | null> {
+    const [row]: { incidentId: string }[] = await manager.query(
+      `SELECT i."incidentId" FROM "incident_watch" i JOIN "watch" w ON w."watchId" = i."watchId" LEFT JOIN "host" h ON h."hostId" = coalesce(w."hostId", $2)
+       WHERE i."upSince" IS NULL AND w."watchId" <> $1
+         AND (w."hostId" = $2 OR (h."hostId" IS NOT NULL AND (h."address" = coalesce(w."serverAddress", $3) OR h."about"->'addresses' ? coalesce(w."serverAddress", $3))))
+         AND (i."reason" = 'SILENT' OR i."downSince" BETWEEN $4::timestamptz - interval '5 minutes' AND $4::timestamptz + interval '5 minutes')
+       ORDER BY i."reason" = 'SILENT' DESC, i."downSince" LIMIT 1`, [watchId, hostId, serverAddress, since]);
+    return row?.incidentId ?? null;
+  }
+
+  /** What is wrong changed while it is down: the panel, reminders and the end show the present one. */
+  static async nowIs(manager: EntityManager, watchId: string, { reason, detail }: Omit<Failure, 'since'>): Promise<void> {
+    await manager.update(IncidentWatch, { watchId, upSince: IsNull() }, { reason, detail });
   }
 
   /** One that was not told yet, or a new one. */

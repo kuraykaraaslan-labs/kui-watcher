@@ -12,6 +12,8 @@ import { BROWSER_TIMEOUT_MS, fetchThroughFetcher, openInBrowser } from '@/module
 import { FETCH_SECONDS, type FetchAnswer } from '@/modules/fetcher/fetcher.types';
 import { endOf, type Ends } from '@/modules/fact/fact.decide';
 import { digestFact, tellEnding, type FactLook } from '@/modules/fact/fact.keeper';
+import { advanceHost } from '@/modules/host/host.decide';
+import { digestHost, type HostLook } from '@/modules/host/host.keeper';
 import HistoryService from '@/modules/history/history.service';
 import IncidentService from '@/modules/incident/incident.service';
 import PlaceService from '@/modules/place/place.service';
@@ -94,7 +96,7 @@ export class WatchKeeper {
     let answer: FetchAnswer | null = null;
     let verdict: Verdict | null = null;
     let outcome: Outcome | null = null;
-    let look: FactLook | null = null;
+    let look: FactLook | HostLook | null = null;
     try {
       if (watch.watchKind === 'PAGE') {
         if (watch.page!.respectRobots && !await this.robots.allows(watch.url)) verdict = { result: 'FAILED', reason: 'ROBOTS', detail: PageMessages.ROBOTS };
@@ -104,6 +106,9 @@ export class WatchKeeper {
           outcome = await digest(watch, answer, startedAt);
           verdict = outcome.verdict;
         }
+      } else if (watch.health) {
+        look = await digestHost(watch, startedAt, plannedAt, LATE_MS);
+        verdict = look.verdict;
       } else if (watch.fact) {
         look = await digestFact(watch, startedAt, plannedAt, LATE_MS, this.shutdown);
         verdict = look.verdict;
@@ -142,12 +147,14 @@ export class WatchKeeper {
        AND ("serverAddress" = $3 OR "dependsOnId" = $2 OR "watchId" = $4)`, [now, watchId, serverAddress, dependsOnId]);
   }
 
-  private async store({ watch, leaseId, plannedAt, startedAt }: Taken, answer: FetchAnswer | null, verdict: Verdict | null, outcome: Outcome | null, whyNot: { reason: CheckReason; detail: string | null }, look: FactLook | null): Promise<void> {
+  private async store({ watch, leaseId, plannedAt, startedAt }: Taken, answer: FetchAnswer | null, verdict: Verdict | null, outcome: Outcome | null, whyNot: { reason: CheckReason; detail: string | null }, look: FactLook | HostLook | null): Promise<void> {
     const { watchId } = watch;
     const now = new Date();
     const isPage = isPublished(watch.watchKind);
     const regular = look?.nextAt ?? nextRegular(watch, watchId, watch.plannedAt, now);
-    const advanced = verdict && advance({ state: watch.watchState, streak: watch.streak }, verdict.result, againOf(watch.watchKind));
+    const standing = { state: watch.watchState, streak: watch.streak };
+    const [isSure, begin] = look && 'isSure' in look ? [look.isSure, look.since ?? startedAt] : [null, startedAt];
+    const advanced = verdict && (isSure === null ? advance(standing, verdict.result, againOf(watch.watchKind)) : advanceHost(standing, verdict.result, isSure));
     const next = advanced && verdict.result === 'FAILED' ? await PlaceService.confirm(watch, advanced, startedAt, now) : advanced;
     // To confirm a change, to look at a failure again, or not before the other side wants to be asked.
     const soon = Math.min(next?.againSeconds ?? Infinity, outcome?.againSeconds ?? look?.againSeconds ?? Infinity);
@@ -164,7 +171,7 @@ export class WatchKeeper {
         ...(next && verdict ? {
           watchState: next.state, streak: next.streak, lastMs: ms, lastReason: verdict.reason, lastDetail: verdict.detail,
           // It went down when it failed first, not when that was certain.
-          ...(isChanged && (next.state !== 'DOWN' || watch.watchState !== 'SUSPECT') ? { stateSince: startedAt } : {}),
+          ...(isChanged && (next.state !== 'DOWN' || watch.watchState !== 'SUSPECT') ? { stateSince: begin } : {}),
         } : { lastReason: whyNot.reason, lastDetail: whyNot.detail }),
         ...(address ? { serverAddress: address } : {}),
       });
@@ -175,15 +182,16 @@ export class WatchKeeper {
       if (ends && verdict) await tellEnding(manager, watch, ends, now);
       if (isPage && isChanged && verdict && (next.state === 'DOWN' || watch.watchState === 'DOWN')) await tellReadable(manager, watch, verdict, next.state !== 'DOWN', now);
       else if (isChanged && verdict && !isPage) {
-        if (next.state === 'DOWN') await IncidentService.wentDown(manager, watch, { since: watch.watchState === 'SUSPECT' ? watch.stateSince : startedAt, reason: verdict.reason, detail: verdict.detail }, now);
+        if (next.state === 'DOWN') await IncidentService.wentDown(manager, watch, { since: watch.watchState === 'SUSPECT' ? watch.stateSince : begin, reason: verdict.reason, detail: verdict.detail }, now);
         if (watch.watchState === 'DOWN') await IncidentService.cameBack(manager, watchId, now);
-        if (next.state === 'SLOW') await IncidentService.gotSlow(manager, watch, verdict.detail, now);
+        if (next.state === 'SLOW' && (watch.watchKind !== 'HOST' || watch.watchState !== 'DOWN')) await IncidentService.gotSlow(manager, watch, verdict.detail, now);
         if (next.state === 'ONE_PLACE') await PlaceService.tellOnlyHere(manager, watch, verdict.detail, now);
         if (next.state === 'SUSPECT') await this.askNeighbours(manager, watch, address ?? watch.serverAddress, now);
       }
+      if (isSure !== null && !isChanged && watch.watchState === 'DOWN' && verdict?.result === 'FAILED' && verdict.detail !== watch.lastDetail) await IncidentService.nowIs(manager, watchId, verdict);
       if (startedAt.getTime() - plannedAt.getTime() > LATE_MS) await HistoryService.noteGap(manager, watchId, plannedAt);
       if (!next || !verdict) await HistoryService.note(manager, watchId, 'UNKNOWN', startedAt);
-      else if (next.state === 'DOWN') await HistoryService.note(manager, watchId, 'DOWN', watch.watchState === 'SUSPECT' ? watch.stateSince : startedAt, isChanged ? await HistoryService.plannedUntil(manager, watch, now) : null);
+      else if (next.state === 'DOWN') await HistoryService.note(manager, watchId, 'DOWN', watch.watchState === 'SUSPECT' ? watch.stateSince : begin, isChanged ? await HistoryService.plannedUntil(manager, watch, now) : null);
       // While a failure is being looked at, it stays what it was.
       else if (next.state !== 'SUSPECT') await HistoryService.note(manager, watchId, 'UP', startedAt);
       const base = { watchId, startedAt, plannedAt };

@@ -89,7 +89,7 @@ const empty = async () => { await (await systemDataSource()).query('TRUNCATE "si
 it('the exported file rebuilds all watches on an empty installation', async () => {
   const { userId } = await everyKind();
   const before = await TransferService.export(true, userId);
-  expect(new Set(before.watches.map(({ watchKind }) => watchKind)).size).toBe(WatchKindEnum.options.length);
+  expect(new Set(before.watches.map(({ watchKind }) => watchKind)).size).toBe(WatchKindEnum.options.length - 1);
   const file = TransferSchema.parse(JSON.parse(JSON.stringify(before)));
   await empty();
   const result = await TransferService.import(file, userId);

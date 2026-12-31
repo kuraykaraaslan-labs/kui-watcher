@@ -17,7 +17,8 @@ export const TransferSchema = z.object({
   watches: z.array(z.object({
     id: z.string().min(1).max(100),
     site: SiteNameSchema,
-    watchKind: WatchKindEnum,
+    /** Watches of our own servers belong to an agent and are not in the file. */
+    watchKind: WatchKindEnum.exclude(['HOST']),
     /** To recognise one that is there already. */
     url: z.string().max(4_000),
     isPaused: z.boolean().default(false),

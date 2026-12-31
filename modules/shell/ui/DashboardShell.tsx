@@ -1,6 +1,6 @@
 'use client';
 
-import { faFileLines, faGaugeHigh, faGear, faGlobe, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
+import { faFileLines, faGaugeHigh, faGear, faGlobe, faServer, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { AppShell, AppSidebar, AppTopBar, type AppSidebarNavItem } from '@kuraykaraaslan/kui-react/app';
 import Link from 'next/link';
@@ -15,6 +15,7 @@ import { UserMenu } from './UserMenu';
 const NAV_ITEMS: AppSidebarNavItem[] = [
   { id: '/', label: 'Overview', href: '/', icon: <FontAwesomeIcon icon={faGaugeHigh} className="h-4 w-4" /> },
   { id: '/sites', label: 'Sites', href: '/sites', icon: <FontAwesomeIcon icon={faGlobe} className="h-4 w-4" /> },
+  { id: '/servers', label: 'Servers', href: '/servers', icon: <FontAwesomeIcon icon={faServer} className="h-4 w-4" /> },
   { id: '/incidents', label: 'Incidents', href: '/incidents', icon: <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" /> },
   { id: '/changes', label: 'Changes', href: '/changes', icon: <FontAwesomeIcon icon={faFileLines} className="h-4 w-4" /> },
   { id: '/settings', label: 'Settings', href: '/settings', icon: <FontAwesomeIcon icon={faGear} className="h-4 w-4" /> },

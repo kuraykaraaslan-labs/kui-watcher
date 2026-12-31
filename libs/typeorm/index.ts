@@ -11,6 +11,9 @@ import { CheckDay } from '@/modules/history/entities/CheckDay';
 import { CheckHour } from '@/modules/history/entities/CheckHour';
 import { WatchSpan } from '@/modules/history/entities/WatchSpan';
 import { Deployer } from '@/modules/deployer/entities/Deployer';
+import { Host } from '@/modules/host/entities/Host';
+import { HostReport } from '@/modules/host/entities/HostReport';
+import { HostSummary } from '@/modules/host/entities/HostSummary';
 import { Incident } from '@/modules/incident/entities/Incident';
 import { IncidentWatch } from '@/modules/incident/entities/IncidentWatch';
 import { Maintenance } from '@/modules/maintenance/entities/Maintenance';
@@ -29,7 +32,7 @@ import { User } from '@/modules/user/entities/User';
 import { UserSession } from '@/modules/user_session/entities/UserSession';
 import { Watch } from '@/modules/watch/entities/Watch';
 
-const ENTITIES = [User, UserSession, SsoRole, SsoAttempt, AuditLog, ProcessHeartbeat, Site, Watch, Check, Incident, IncidentWatch, Channel, Delivery, Maintenance, PageSnapshot, Place, PlaceCheck, PageChange, WatchValue, WatchSpan, CheckHour, CheckDay, StatusPage, StatusItem, ApiKey, Deployer];
+const ENTITIES = [User, UserSession, SsoRole, SsoAttempt, AuditLog, ProcessHeartbeat, Site, Watch, Check, Incident, IncidentWatch, Channel, Delivery, Maintenance, PageSnapshot, Place, PlaceCheck, PageChange, WatchValue, WatchSpan, CheckHour, CheckDay, StatusPage, StatusItem, ApiKey, Deployer, Host, HostReport, HostSummary];
 
 export function createSystemDataSource(migrations: string[] = []): DataSource {
   // With equal names TypeORM fails only on some writes, with a misleading message. Better to stop at the first query.

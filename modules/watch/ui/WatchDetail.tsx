@@ -12,6 +12,7 @@ import { Time } from '@/modules/common/ui/Time';
 import { FACT_NAMES } from '@/modules/fact/fact.types';
 import { BeatCard } from '@/modules/fact/ui/BeatCard';
 import { Uptime } from '@/modules/history/ui/Uptime';
+import { HostCharts } from '@/modules/host/ui/HostCharts';
 import { SiteDialog } from '@/modules/site/ui/SiteDialog';
 import { PlacesTable } from '@/modules/place/ui/PlacesTable';
 import { RecentChanges } from '@/modules/page/ui/RecentChanges';
@@ -26,7 +27,9 @@ import { WatchStateBadge } from './WatchStateBadge';
 const REFRESH_MS = 5_000;
 /** For the chart; the table loads its own pages. */
 const CHART_CHECKS = 100;
-const KIND_NAMES: Record<WatchKind, string> = { HTTP: 'Site', PAGE: 'Page', ...SOURCE_NAMES, ...FACT_NAMES };
+const KIND_NAMES: Record<WatchKind, string> = { HTTP: 'Site', PAGE: 'Page', ...SOURCE_NAMES, ...FACT_NAMES, HOST: 'Server' };
+/** They are well or not, and have nothing to count. */
+const WITHOUT_VALUES = ['REPORTS', 'UNITS', 'HARDWARE'];
 const RESULTS: Record<CheckResult, { text: string; variant: 'success' | 'warning' | 'error' | 'neutral' }> = {
   OK: { text: 'Good', variant: 'success' }, SLOW: { text: 'Slow', variant: 'warning' }, FAILED: { text: 'Failed', variant: 'error' }, NOT_MEASURED: { text: 'Not measured', variant: 'neutral' },
 };
@@ -86,7 +89,7 @@ export function WatchDetail({ watchId }: { watchId: string }) {
       <PageHeader title={site.name} subtitle={watch.name} badge={<WatchStateBadge watch={watch} />} />
       {/* Not the actions of the header: five of them do not fit beside the title on a phone. */}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || isPaused} onClick={() => void act(() => axiosInstance.post(`${path}/check`))}>Check now</Button>
+        {watch.health ? <Button as={Link} href={`/servers/${watch.health.hostId}`}>To the server</Button> : <Button disabled={busy || isPaused} onClick={() => void act(() => axiosInstance.post(`${path}/check`))}>Check now</Button>}
         <Button variant="outline" disabled={busy} onClick={() => void act(() => axiosInstance.patch(path, { isPaused: !isPaused }))}>{isPaused ? 'Go on' : 'Pause'}</Button>
         <Button as={Link} href={`/watches/${watchId}/edit`} variant="outline">Change</Button>
         <Button variant="outline" onClick={() => setDialog('SITE')}>Name and tags</Button>
@@ -98,16 +101,17 @@ export function WatchDetail({ watchId }: { watchId: string }) {
       {watch.lastReason && !isPaused && <AlertBanner variant={watch.watchState === 'DOWN' ? 'error' : 'warning'} title={REASONS[watch.lastReason]} message={watch.lastDetail ?? ''} />}
       <Card title="At a glance">
         <DescriptionList columns={2} layout="stacked" items={[
-          { label: 'Address', value: watch.fact ? <span className="break-all">{watch.url}</span> : <a href={watch.url} target="_blank" rel="noreferrer noopener" className="break-all underline">{watch.url}</a>, copyValue: watch.watchKind === 'HEARTBEAT' ? undefined : watch.url, wide: true },
+          { label: 'Address', hidden: watch.watchKind === 'HOST', value: watch.fact ? <span className="break-all">{watch.url}</span> : <a href={watch.url} target="_blank" rel="noreferrer noopener" className="break-all underline">{watch.url}</a>, copyValue: watch.watchKind === 'HEARTBEAT' ? undefined : watch.url, wide: true },
           { label: 'Like this since', value: <Time value={watch.stateSince} /> },
           { label: 'Kind', value: KIND_NAMES[watch.watchKind], hidden: watch.watchKind === 'HTTP' },
-          { label: 'Rhythm', value: rhythmText(watch) },
+          { label: 'Rhythm', value: watch.health ? 'With every report of its agent' : rhythmText(watch) },
           { label: watch.watchKind === 'DOMAIN' ? 'Registration ends' : 'Certificate ends', value: watch.endsAt && <Time value={watch.endsAt} />, hidden: !watch.endsAt },
           { label: 'Last check', value: watch.lastCheckAt && <Time value={watch.lastCheckAt} /> },
-          { label: 'Next check', value: watch.nextCheckAt && <Time value={watch.nextCheckAt} /> },
+          { label: 'Next check', hidden: watch.watchKind === 'HOST', value: watch.nextCheckAt && <Time value={watch.nextCheckAt} /> },
           { label: 'Tags', value: site.tags.length > 0 ? <span className="flex flex-wrap gap-1">{site.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</span> : null, hidden: site.tags.length === 0 },
         ]} />
       </Card>
+      {watch.health && !WITHOUT_VALUES.includes(watch.health.topic) && <HostCharts hostId={watch.health.hostId} topics={[watch.health.topic]} title="Values" />}
       {watch.watchKind === 'VALUE' && <ValueChart watchId={watchId} lastCheckAt={watch.lastCheckAt} />}
       {watch.watchKind === 'HEARTBEAT' && <BeatCard watchId={watchId} />}
       {(isPublished(watch.watchKind) || (watch.watchKind === 'DNS' && watch.fact?.expected.length === 0)) && <RecentChanges watchId={watchId} reloadKey={watch.lastCheckAt} />}
