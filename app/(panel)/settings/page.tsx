@@ -6,6 +6,8 @@ export const metadata: Metadata = { title: 'Settings' };
 
 /** Links only: every module owns its settings page. */
 const SECTIONS = [
+  { href: '/settings/channels', title: 'Who is told', description: 'Mail, Telegram, Slack, WhatsApp, calls and webhooks; reminders and quiet hours' },
+  { href: '/settings/maintenance', title: 'Maintenance', description: 'Times in which nobody is told' },
   { href: '/settings/sign-in', title: 'Who may sign in', description: 'The roles of the other site that open this panel' },
   { href: '/settings/account', title: 'Account', description: 'Who is signed in' },
   { href: '/settings/audit-log', title: 'Audit log', description: 'Sign-ins and every change made in the panel' },

@@ -53,6 +53,23 @@ export class Watch {
   @Column({ type: 'varchar', nullable: true })
   timeZone: string | null;
 
+  /** While that one is down, this one does not open an incident of its own. */
+  @Column({ type: 'uuid', nullable: true })
+  dependsOnId: string | null;
+
+  @ManyToOne(() => Watch, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'dependsOnId' })
+  dependsOn: Watch | null;
+
+  /** Null: the channels whose tags fit. */
+  @Column({ type: 'uuid', array: true, nullable: true })
+  channelIds: string[] | null;
+
+  /** Of the server that answered last. If one fails, the others there are looked at as well. */
+  @Index()
+  @Column({ type: 'varchar', nullable: true })
+  serverAddress: string | null;
+
   @Column({ type: 'boolean', default: false })
   isPaused: boolean;
 

@@ -4,7 +4,7 @@ import { advance, judge, statusRanges, wantedTexts, type Standing, type Verdict 
 import type { HttpSettings } from './watch.types';
 
 const settings: HttpSettings = { method: 'GET', followRedirects: true, expectedStatus: '200-299, 401', mustContain: '', mustNotContain: '', slowMs: 1_000 };
-const answer = (change: Partial<FetchAnswer> = {}): FetchAnswer => ({ url: 'https://example.com/', redirects: 0, status: 200, headers: {}, text: '', size: 0, isCut: false, found: [], failure: null, steps: { name: 1, connect: 1, tls: 1, firstByte: 1, total: 10 }, ...change });
+const answer = (change: Partial<FetchAnswer> = {}): FetchAnswer => ({ url: 'https://example.com/', redirects: 0, address: null, status: 200, headers: {}, text: '', size: 0, isCut: false, found: [], failure: null, steps: { name: 1, connect: 1, tls: 1, firstByte: 1, total: 10 }, ...change });
 
 it('judges status, texts and duration', () => {
   expect(judge(answer(), settings).result).toBe('OK');
@@ -32,8 +32,8 @@ function run(results: Verdict['result'][], from: Standing = { state: 'UP', strea
 }
 
 it('says "down" only after three failures, and "up" only after two successes', () => {
-  expect(run(['FAILED', 'FAILED', 'FAILED', 'FAILED', 'OK', 'FAILED', 'OK', 'OK'])).toEqual(['SUSPECT+10', 'SUSPECT+20', 'DOWN', 'DOWN', 'DOWN+10', 'DOWN', 'DOWN+10', 'UP']);
-  expect(run(['FAILED', 'OK', 'FAILED', 'FAILED', 'OK'])).toEqual(['SUSPECT+10', 'UP', 'SUSPECT+10', 'SUSPECT+20', 'UP']);
+  expect(run(['FAILED', 'FAILED', 'FAILED', 'FAILED', 'OK', 'FAILED', 'OK', 'OK'])).toEqual(['SUSPECT+10', 'SUSPECT+10', 'DOWN', 'DOWN', 'DOWN+10', 'DOWN', 'DOWN+10', 'UP']);
+  expect(run(['FAILED', 'OK', 'FAILED', 'FAILED', 'OK'])).toEqual(['SUSPECT+10', 'UP', 'SUSPECT+10', 'SUSPECT+10', 'UP']);
   expect(run(['OK'], { state: 'NEW', streak: 0 })).toEqual(['UP']);
 });
 

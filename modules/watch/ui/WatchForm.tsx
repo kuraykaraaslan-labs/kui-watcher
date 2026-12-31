@@ -9,6 +9,7 @@ import { axiosInstance, errorMessage } from '@/libs/axios';
 import { Time } from '@/modules/common/ui/Time';
 import { DEFAULT_INTERVAL_SECONDS, DEFAULT_SLOW_MS, WatchSettingsDTO, type WatchSettingsForm, type WatchSettingsInput } from '../watch.dto';
 import type { WatchDetails } from '../watch.types';
+import { NotifyFields } from './NotifyFields';
 import { ownTimeZone, RhythmFields } from './RhythmFields';
 import { TrialResult, type Trial } from './TrialResult';
 
@@ -18,11 +19,11 @@ const TIMES = '0 9 * * 1-5';
 const TRIAL_TIMEOUT_MS = 30_000;
 
 function startOf(watch: WatchDetails | null): WatchSettingsForm {
-  if (!watch) return { name: 'Is it up?', url: '', rhythm: 'INTERVAL', intervalSeconds: DEFAULT_INTERVAL_SECONDS, schedule: TIMES, timeZone: ownTimeZone(), method: 'GET', followRedirects: true, expectedStatus: '200-299', mustContain: '', mustNotContain: '', slowMs: DEFAULT_SLOW_MS, headers: [] };
-  const { name, url, intervalSeconds, schedule, timeZone, settings, headerNames } = watch;
+  if (!watch) return { name: 'Is it up?', url: '', rhythm: 'INTERVAL', intervalSeconds: DEFAULT_INTERVAL_SECONDS, schedule: TIMES, timeZone: ownTimeZone(), method: 'GET', followRedirects: true, expectedStatus: '200-299', mustContain: '', mustNotContain: '', slowMs: DEFAULT_SLOW_MS, headers: [], dependsOnId: null, channelIds: null };
+  const { name, url, intervalSeconds, schedule, timeZone, settings, headerNames, dependsOnId, channelIds } = watch;
   return {
     name, url, rhythm: schedule ? 'TIMES' : 'INTERVAL', intervalSeconds: intervalSeconds ?? DEFAULT_INTERVAL_SECONDS, schedule: schedule ?? TIMES, timeZone: timeZone ?? ownTimeZone(),
-    ...settings, slowMs: settings.slowMs ?? '', headers: headerNames.map((header) => ({ name: header, value: null })),
+    ...settings, slowMs: settings.slowMs ?? '', headers: headerNames.map((header) => ({ name: header, value: null })), dependsOnId, channelIds,
   };
 }
 
@@ -121,6 +122,7 @@ export function WatchForm({ siteId, watch }: { siteId: string; watch: WatchDetai
             <p className="text-sm text-text-secondary">Values are stored encrypted, are never shown again, and are never sent to another host.</p>
           </div>
         </Card>
+        <Card title="Who is told"><NotifyFields watchId={watch?.watchId ?? null} /></Card>
         <div className="flex flex-wrap gap-3">
           <Button type="submit" loading={isSubmitting && !isTrying} disabled={isSubmitting}>{watch ? 'Save' : 'Add watch'}</Button>
           <Button type="button" variant="ghost" onClick={() => router.back()}>Cancel</Button>

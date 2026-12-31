@@ -90,6 +90,8 @@ kui-deployer. No Redis: a few hundred watches are a small table with an index, a
 - **Slow** is its own state with a limit per watch, judged over several checks and not by one.
 - **Uptime** is time in state, not the share of good checks: `up / (up + down)`. Time not measured and planned
   maintenance are left out, and shown.
+- **Who is told:** channels in an order, each with its tags, quiet hours and reminders. One that fails three times hands over to the
+  next one. All of them but e-mail go through the fetcher.
 - **One cause, one message.** Watches can depend on another one (all sites of a server on that server). If five fail
   together, one message names five.
 - The reason is stored at the first failure: name not found, refused, timeout and in which step, certificate, status, text
@@ -190,7 +192,7 @@ values in it, 1,440 a day.
 | D6 | No artificial intelligence in the first version | Rules are predictable and free. A short summary of long changes can be added later |
 | D7 | An agent that reports, not a watcher that signs in to the servers | One place with keys to all servers would be the best target in the house |
 | D8 | Facts and counts, not whole logs | Logs hold personal data and passwords and need much space. The number of errors and the last few lines, cleaned, are enough to know where to look |
-| D9 | Not Prometheus and Grafana | They are made for many servers and people who write queries. If more is ever needed, the agent can offer its values in their format |
+| D9 | Not Prometheus and Grafana | They are made for many servers and people who write queries. This shows the same kind of curves, but ready-made and few. If more is ever needed, the agent can offer its values in their format |
 
 ## 11. Open questions
 
@@ -198,7 +200,7 @@ values in it, 1,440 a day.
 |---|---|---|---|
 | Q1 | Where it runs | Phase 4 | A small server outside the network that is watched |
 | Q2 | Name of the panel | Phase 4 | Decided, 31 December 2026: `watcher.` in front of the owner's domain; mails come from `watcher@` it |
-| Q3 | The way to tell that does not need the own mail server | Phase 3 | Telegram or ntfy on the phone |
+| Q3 | The way to tell that does not need the own mail server | Phase 3 | Decided, 31 December 2026: Telegram, Slack, WhatsApp, and calls through Twilio or Netgsm |
 | Q4 | Licence | Phase 1 | Decided, 31 December 2026: Apache 2.0, like kui-react |
 | Q5 | Which pages of others come first | Phase 0 | Five to ten real ones, to measure the noise with |
 | Q6 | Which servers get an agent, and which cloud firewalls are read through the provider's API | Phases 12 and 13 | All own servers; a token of the provider that may only read |

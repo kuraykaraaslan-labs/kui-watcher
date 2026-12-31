@@ -69,12 +69,12 @@ async function connectTo(addresses: string[], port: number, signal: AbortSignal)
   throw last;
 }
 
-function ask(socket: Socket, url: URL, method: FetchMethod, headers: Record<string, string>, signal: AbortSignal): Promise<IncomingMessage> {
+function ask(socket: Socket, url: URL, method: FetchMethod, body: string | undefined, headers: Record<string, string>, signal: AbortSignal): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     // Without `agent`: with one, also with `false`, Node would leave out `createConnection` and connect by itself, unchecked.
-    const call = request({ createConnection: () => socket, method, path: `${url.pathname}${url.search}`, headers: { ...headers, Host: url.host }, signal, maxHeaderSize: 64 * 1024 }, resolve);
+    const call = request({ createConnection: () => socket, method, path: `${url.pathname}${url.search}`, headers: { ...headers, Host: url.host, ...(method === 'POST' ? { 'Content-Length': Buffer.byteLength(body ?? '') } : {}) }, signal, maxHeaderSize: 64 * 1024 }, resolve);
     call.once('error', reject);
-    call.end();
+    call.end(method === 'POST' ? body : undefined);
   });
 }
 
@@ -140,7 +140,7 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
     const from = performance.now();
     try { return await work; } finally { spent[part] = (spent[part] ?? 0) + performance.now() - from; }
   }
-  const answer: Omit<FetchAnswer, 'steps' | 'failure'> = { url: order.url, redirects: 0, status: null, headers: {}, text: '', size: 0, isCut: false, found: order.find.map(() => false) };
+  const answer: Omit<FetchAnswer, 'steps' | 'failure'> = { url: order.url, redirects: 0, address: null, status: null, headers: {}, text: '', size: 0, isCut: false, found: order.find.map(() => false) };
   let step: FetchStep = 'NAME';
   let failure: FetchAnswer['failure'] = null;
   let socket: Socket | undefined;
@@ -150,6 +150,7 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
     let method: FetchMethod = order.method;
     const firstOrigin = url.origin;
     let secrets = order.headers;
+    let body = order.body;
     for (;;) {
       step = 'NAME';
       const host = url.hostname.replace(/^\[|\]$/g, '');
@@ -159,6 +160,7 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
       if (checked.length === 0) throw new FetchError('ADDRESS_REFUSED', 'This address is not on the public internet, so it is not opened');
 
       step = 'CONNECT';
+      answer.address = checked[0]!;
       socket = await timed('connect', connectTo(checked, port, signal));
       if (url.protocol === 'https:') {
         step = 'TLS';
@@ -171,7 +173,7 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
 
       step = 'FIRST_BYTE';
       const defaults = { 'User-Agent': USER_AGENT, Accept: '*/*', 'Accept-Encoding': 'gzip, deflate, br' };
-      const response = await timed('firstByte', ask(socket, url, method, { ...defaults, ...secrets }, signal));
+      const response = await timed('firstByte', ask(socket, url, method, body, { ...defaults, ...secrets }, signal));
       const status = response.statusCode ?? 0;
       Object.assign(answer, {
         url: url.href, status,
@@ -184,14 +186,17 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
         answer.redirects++;
         url = checkedUrl(response.headers.location, url, 'BAD_REDIRECT');
         if (method === 'POST' && status < 307) method = 'GET';
-        if (url.origin !== firstOrigin) secrets = {};
+        if (url.origin !== firstOrigin) {
+          secrets = {};
+          body = undefined;
+        }
         continue;
       }
 
       step = 'BODY';
-      const { body, isCut } = await readBody(response);
-      const text = textOf(body, response.headers['content-type']);
-      Object.assign(answer, { size: body.length, isCut, found: order.find.map((part) => text.includes(part)), text: text.slice(0, order.keepBytes) });
+      const { body: content, isCut } = await readBody(response);
+      const text = textOf(content, response.headers['content-type']);
+      Object.assign(answer, { size: content.length, isCut, found: order.find.map((part) => text.includes(part)), text: text.slice(0, order.keepBytes) });
       break;
     }
   } catch (error) {

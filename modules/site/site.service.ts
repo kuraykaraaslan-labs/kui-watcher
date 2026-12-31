@@ -4,6 +4,7 @@ import { AppError } from '@/libs/app-error';
 import { isUniqueViolation } from '@/libs/typeorm/errors';
 import { systemDataSource } from '@/libs/typeorm';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
+import IncidentService from '@/modules/incident/incident.service';
 import { Watch } from '@/modules/watch/entities/Watch';
 import { WatchSettingsDTO } from '@/modules/watch/watch.dto';
 import WatchService from '@/modules/watch/watch.service';
@@ -59,6 +60,7 @@ export default class SiteService {
   static async remove(siteId: string, userId: string): Promise<void> {
     await (await systemDataSource()).transaction(async (manager) => {
       const { name } = await this.find(manager, siteId);
+      for (const { watchId } of await manager.findBy(Watch, { siteId })) await IncidentService.letGo(manager, watchId, new Date());
       await manager.delete(Site, { siteId });
       await AuditLogService.record({ userId, action: 'SITE_REMOVED', target: name }, manager);
     });

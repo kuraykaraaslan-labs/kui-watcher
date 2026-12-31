@@ -3,12 +3,15 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { logger } from '@/libs/logger';
 import { systemDataSource } from '@/libs/typeorm';
 import { isFetcherAlive } from '@/modules/fetcher/fetcher.client';
+import { DeliveryKeeper } from '@/modules/channel/delivery.keeper';
 import CheckService from '@/modules/check/check.service';
+import IncidentService from '@/modules/incident/incident.service';
 import ProcessService, { BEAT_EVERY_MS } from '@/modules/process/process.service';
 import { WatchKeeper } from '@/modules/watch/watch.keeper';
 import { becomeTheOnlyWorker } from './single';
 
 const CHECK_EVERY_MS = 500;
+const TELL_EVERY_MS = 1_000;
 const DAYS_EVERY_MS = 3_600_000;
 
 /** One round after another, never two at once. */
@@ -32,12 +35,15 @@ async function main(): Promise<void> {
   });
   const shutdown = new AbortController();
   const keeper = new WatchKeeper(shutdown.signal);
+  const deliveries = new DeliveryKeeper();
   // Before the first check, which needs the partition of today.
   await CheckService.keepDays();
   const working = Promise.all([
     repeat('The heartbeat', BEAT_EVERY_MS, beat, shutdown.signal),
     repeat('The checks', CHECK_EVERY_MS, () => keeper.round(), shutdown.signal),
-    repeat('The days of the history', DAYS_EVERY_MS, () => CheckService.keepDays(), shutdown.signal),
+    repeat('The incidents', TELL_EVERY_MS, () => IncidentService.round(), shutdown.signal),
+    repeat('The messages', TELL_EVERY_MS, () => deliveries.round(), shutdown.signal),
+    repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); }, shutdown.signal),
   ]);
   logger.info('Worker started');
 
@@ -46,6 +52,7 @@ async function main(): Promise<void> {
     shutdown.abort();
     await working;
     await keeper.settled();
+    await deliveries.settled();
     await ProcessService.leave('worker');
     await release();
     await (await systemDataSource()).destroy();

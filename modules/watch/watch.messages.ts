@@ -2,10 +2,13 @@ import type { CheckReason } from './watch.types';
 
 export const WATCHER_AWAY_DETAIL = 'The watcher was not running, or was far behind. Missed checks are not made up for.';
 
+export const NO_NETWORK_DETAIL = 'The sites that are always there did not answer either, so the fault was on our side.';
+
 const WatchMessages = {
   NOT_FOUND: 'This watch no longer exists.',
   IS_PAUSED: 'This watch is paused. Let it go on first.',
   FETCHER_AWAY: 'The fetcher does not answer, so nothing can be tried.',
+  RING: 'A watch cannot depend on itself, also not through others.',
   VALUE_MISSING: 'A header without a value was not stored before. Enter its value.',
   OTHER_HOST: 'The address leads to another server now. Enter the values of the headers again, so that they are not sent there by mistake.',
 } as const;
@@ -28,6 +31,7 @@ export const REASONS: Record<CheckReason, string> = {
   TEXT_PRESENT: 'Unwanted text',
   WATCHER_AWAY: 'Watcher was away',
   FETCHER_AWAY: 'Fetcher was away',
+  NO_NETWORK: 'Own network was away',
 };
 
 export default WatchMessages;

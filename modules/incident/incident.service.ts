@@ -1,0 +1,180 @@
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import { In, IsNull, type EntityManager } from 'typeorm';
+import { AppError } from '@/libs/app-error';
+import { serverEnv } from '@/libs/env.server';
+import { systemDataSource, systemRepository } from '@/libs/typeorm';
+import AuditLogService from '@/modules/audit_log/audit_log.service';
+import ChannelService from '@/modules/channel/channel.service';
+import type { Message } from '@/modules/channel/channel.types';
+import { Channel } from '@/modules/channel/entities/Channel';
+import { Delivery } from '@/modules/channel/entities/Delivery';
+import MaintenanceService from '@/modules/maintenance/maintenance.service';
+import { concerns } from '@/modules/maintenance/maintenance.window';
+import { Site } from '@/modules/site/entities/Site';
+import { User } from '@/modules/user/entities/User';
+import { Watch } from '@/modules/watch/entities/Watch';
+import type { CheckReason } from '@/modules/watch/watch.types';
+import { Incident } from './entities/Incident';
+import { IncidentWatch } from './entities/IncidentWatch';
+import IncidentMessages from './incident.messages';
+import { IncidentDetailsSchema, SafeIncidentSchema, type ChangeIncidentInput, type IncidentDetails, type SafeIncident } from './incident.types';
+
+/** So long a message waits for others that fail together with the first one ... */
+const HOLD_MS = 4_000;
+/** ... at most so long while any watch is still being looked at ... */
+const MOST_HOLD_MS = 12_000;
+/** ... and so long for one on the same server. If the server hangs, that one is asked when the first one gave up, and is a whole timeout behind it. */
+const MOST_HOLD_SAME_SERVER_MS = 30_000;
+const LOCK = 7_340_312;
+/** Dependencies can form a chain; a ring is refused when it is entered. */
+const MOST_PARENTS = 10;
+
+type Failure = { since: Date; reason: CheckReason | null; detail: string | null };
+const linkOf = (path: string): string => `${serverEnv().PANEL_URL.replace(/\/$/, '')}${path}`;
+
+/** What failed together, who is told, and when. `now` is always the clock of the caller. */
+export default class IncidentService {
+  /** In the transaction that sets the watch to DOWN. */
+  static async wentDown(manager: EntityManager, watch: Watch, { since, reason, detail }: Failure, now: Date): Promise<void> {
+    await this.lock(manager);
+    const { watchId, siteId, name, url } = watch;
+    const site = await manager.findOneByOrFail(Site, { siteId });
+    const incidentId = (await this.ofParent(manager, watch)) ?? (await this.collecting(manager, site.tags, since, now));
+    await manager.insert(IncidentWatch, { incidentWatchId: randomUUID(), incidentId, watchId, siteName: site.name, watchName: name, url, downSince: since, reason, detail });
+  }
+
+  /** In the transaction that sets it to UP. The last one that comes back ends the incident. */
+  static async cameBack(manager: EntityManager, watchId: string, now: Date): Promise<void> {
+    const incident = await this.end(manager, watchId, now);
+    // Who was never told that it was down need not hear that it is up.
+    if (!incident?.announcedAt) return;
+    const told = await manager.find(Delivery, { where: { incidentId: incident.incidentId, deliveryKind: 'DOWN' }, select: { channelId: true } });
+    const channels = await manager.findBy(Channel, { isActive: true, channelId: In(told.map(({ channelId }) => channelId)) });
+    await ChannelService.queue(manager, channels, IncidentMessages.up(this.about(incident)), incident.incidentId, now);
+  }
+
+  /** Paused, deleted or sent to another address: nobody will find out how it went on, so it ends without a message. */
+  static async letGo(manager: EntityManager, watchId: string, now: Date): Promise<void> {
+    await this.end(manager, watchId, now);
+  }
+
+  static async gotSlow(manager: EntityManager, watch: Watch, detail: string | null, now: Date): Promise<void> {
+    const site = await manager.findOneByOrFail(Site, { siteId: watch.siteId });
+    if (await MaintenanceService.until(manager, site.tags, now)) return;
+    const message = IncidentMessages.slow({ siteName: site.name, watchName: watch.name, url: watch.url, detail }, linkOf(`/watches/${watch.watchId}`));
+    await ChannelService.queue(manager, await this.channelsFor(manager, [watch.watchId]), message, null, now);
+  }
+
+  /** What is due: first messages and reminders. The worker asks every second. */
+  static async round(now = new Date()): Promise<void> {
+    await (await systemDataSource()).transaction(async (manager) => {
+      await this.lock(manager);
+      for (const incident of await manager.find(Incident, { where: { closedAt: IsNull() }, relations: { watches: true }, order: { openedAt: 'ASC' } })) {
+        if (!incident.announcedAt) await this.announce(manager, incident, now);
+        else if (!incident.acknowledgedAt) await this.remind(manager, incident, now);
+      }
+    });
+  }
+
+  static async list(page: number, limit: number): Promise<{ items: SafeIncident[]; total: number }> {
+    const [rows, total] = await (await systemRepository(Incident)).findAndCount({ relations: { watches: true }, order: { openedAt: 'DESC', incidentId: 'DESC' }, skip: (page - 1) * limit, take: limit });
+    return { items: SafeIncidentSchema.array().parse(rows), total };
+  }
+
+  static async get(incidentId: string): Promise<IncidentDetails> {
+    const incident = await (await systemRepository(Incident)).findOne({ where: { incidentId }, relations: { watches: true }, order: { watches: { downSince: 'ASC', siteName: 'ASC' } } });
+    if (!incident) throw new AppError(IncidentMessages.NOT_FOUND, 404);
+    const deliveries = await (await systemRepository(Delivery)).find({ where: { incidentId }, relations: { channel: true }, order: { createdAt: 'ASC' } });
+    return IncidentDetailsSchema.parse({ ...incident, deliveries: deliveries.map((delivery) => ({ ...delivery, channelName: delivery.channel.name })) });
+  }
+
+  static async change(incidentId: string, { isAcknowledged, note }: ChangeIncidentInput, userId: string): Promise<void> {
+    await (await systemDataSource()).transaction(async (manager) => {
+      const incident = await manager.findOneBy(Incident, { incidentId });
+      if (!incident) throw new AppError(IncidentMessages.NOT_FOUND, 404);
+      const { name } = await manager.findOneByOrFail(User, { userId });
+      const acknowledged = isAcknowledged === undefined ? {} : isAcknowledged ? { acknowledgedAt: incident.acknowledgedAt ?? new Date(), acknowledgedBy: incident.acknowledgedBy ?? name } : { acknowledgedAt: null, acknowledgedBy: null };
+      await manager.update(Incident, { incidentId }, { ...acknowledged, ...(note === undefined ? {} : { note }), incidentId });
+      if (isAcknowledged !== undefined) await AuditLogService.record({ userId, action: isAcknowledged ? 'INCIDENT_ACKNOWLEDGED' : 'INCIDENT_REOPENED', target: incidentId }, manager);
+    });
+  }
+
+  /** One at a time, so that two watches that fail in the same moment do not open two incidents. */
+  private static async lock(manager: EntityManager): Promise<void> {
+    await manager.query('SELECT pg_advisory_xact_lock($1)', [LOCK]);
+  }
+
+  /** The open incident of what this watch depends on: it says enough. */
+  private static async ofParent(manager: EntityManager, watch: Watch): Promise<string | null> {
+    let parentId = watch.dependsOnId;
+    for (let step = 0; parentId && step < MOST_PARENTS; step++) {
+      const open = await manager.findOneBy(IncidentWatch, { watchId: parentId, upSince: IsNull() });
+      if (open) return open.incidentId;
+      parentId = (await manager.findOneBy(Watch, { watchId: parentId }))?.dependsOnId ?? null;
+    }
+    return null;
+  }
+
+  /** One that was not told yet, or a new one. */
+  private static async collecting(manager: EntityManager, tags: string[], since: Date, now: Date): Promise<string> {
+    const plannedUntil = await MaintenanceService.until(manager, tags, now);
+    const waiting = await manager.findOne(Incident, { where: { closedAt: IsNull(), announcedAt: IsNull(), plannedUntil: plannedUntil ?? IsNull() }, order: { openedAt: 'ASC' } });
+    if (waiting) {
+      if (since < waiting.openedAt) await manager.update(Incident, { incidentId: waiting.incidentId }, { openedAt: since });
+      return waiting.incidentId;
+    }
+    const incidentId = randomUUID();
+    await manager.insert(Incident, { incidentId, openedAt: since, confirmedAt: now, plannedUntil, notifyAt: plannedUntil ?? new Date(now.getTime() + HOLD_MS) });
+    return incidentId;
+  }
+
+  private static async end(manager: EntityManager, watchId: string, now: Date): Promise<Incident | null> {
+    await this.lock(manager);
+    const open = await manager.findOneBy(IncidentWatch, { watchId, upSince: IsNull() });
+    if (!open) return null;
+    const { incidentId } = open;
+    await manager.update(IncidentWatch, { incidentWatchId: open.incidentWatchId }, { upSince: now });
+    if (await manager.existsBy(IncidentWatch, { incidentId, upSince: IsNull() })) return null;
+    await manager.update(Incident, { incidentId }, { closedAt: now });
+    return manager.findOneOrFail(Incident, { where: { incidentId }, relations: { watches: true } });
+  }
+
+  private static async announce(manager: EntityManager, incident: Incident, now: Date): Promise<void> {
+    if (incident.notifyAt > now) return;
+    if (!incident.plannedUntil && await this.isWorthWaiting(manager, incident, now.getTime() - incident.confirmedAt.getTime())) return;
+    await manager.update(Incident, { incidentId: incident.incidentId }, { announcedAt: now });
+    const channels = await this.channelsFor(manager, incident.watches.flatMap(({ watchId }) => watchId ?? []));
+    await ChannelService.queue(manager, channels, IncidentMessages.down(this.about(incident)), incident.incidentId, now);
+  }
+
+  private static async isWorthWaiting(manager: EntityManager, { watches }: Incident, heldMs: number): Promise<boolean> {
+    const suspect = { watchState: 'SUSPECT', isPaused: false } as const;
+    if (heldMs < MOST_HOLD_MS) return manager.existsBy(Watch, suspect);
+    if (heldMs >= MOST_HOLD_SAME_SERVER_MS) return false;
+    const failed = await manager.findBy(Watch, { watchId: In(watches.flatMap(({ watchId }) => watchId ?? [])) });
+    return manager.existsBy(Watch, { ...suspect, serverAddress: In(failed.flatMap(({ serverAddress }) => serverAddress ?? [])) });
+  }
+
+  private static async remind(manager: EntityManager, incident: Incident, now: Date): Promise<void> {
+    const sent = await manager.find(Delivery, { where: { incidentId: incident.incidentId }, order: { createdAt: 'DESC' }, relations: { channel: true } });
+    const newest = new Map<string, Delivery>();
+    for (const delivery of sent) if (!newest.has(delivery.channelId)) newest.set(delivery.channelId, delivery);
+    // One that still waits, for example for the end of the quiet hours, is not followed by another one.
+    const due = [...newest.values()].filter(({ channel, createdAt, deliveryStatus }) => channel.isActive && channel.remindMinutes !== null && deliveryStatus !== 'WAITING' && now.getTime() - createdAt.getTime() >= channel.remindMinutes * 60_000);
+    let message: Message | undefined;
+    for (const { channel } of due) await ChannelService.queue(manager, [channel], message ??= IncidentMessages.reminder(this.about(incident), now), incident.incidentId, now);
+  }
+
+  /** Those that the watches name, and for the others those whose tags fit. */
+  private static async channelsFor(manager: EntityManager, watchIds: string[]): Promise<Channel[]> {
+    const watches = await manager.find(Watch, { where: { watchId: In(watchIds) }, relations: { site: true } });
+    const channels = await manager.find(Channel, { where: { isActive: true }, order: { position: 'ASC' } });
+    return channels.filter((channel) => watches.some(({ channelIds, site }) => (channelIds ? channelIds.includes(channel.channelId) : concerns(channel.tags, site.tags))));
+  }
+
+  private static about(incident: Incident) {
+    const watches = [...incident.watches].sort((a, b) => a.siteName.localeCompare(b.siteName));
+    return { ...incident, watches, link: linkOf(`/incidents/${incident.incidentId}`), timeZone: serverEnv().TIME_ZONE };
+  }
+}

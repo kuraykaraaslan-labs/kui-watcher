@@ -14,6 +14,7 @@ export function applyTestServices(): void {
   if (!new URL(database).pathname.endsWith('_test')) throw new Error('The name of the test database must end in _test');
   Object.assign(process.env, {
     DATABASE_URL: database, ACCESS_TOKEN_SECRET: 'integration-secret-integration-secret', SETTINGS_ENCRYPTION_KEY: 'cd'.repeat(32),
+    NETWORK_REFERENCES: `http://${testAddress('29')}/a,http://${testAddress('29')}/b`, SMTP_URL: `smtp://${testAddress('25')}`, MAIL_FROM: 'watcher@example.com',
     PANEL_URL: 'https://panel.example.com/', FETCHER_SOCKET: path.join(mkdtempSync(path.join(tmpdir(), 'kui-watcher-')), 'fetcher.sock'),
   });
 }

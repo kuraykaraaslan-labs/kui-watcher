@@ -1,5 +1,7 @@
 import { parseExpression } from 'cron-parser';
 
+export { isTimeZone } from '@/libs/utils/time-zone';
+
 /** Either an interval or times, never both. Also used in the browser. */
 export type Rhythm = { intervalSeconds: number | null; schedule: string | null; timeZone: string | null };
 
@@ -33,15 +35,6 @@ export function isSchedule(schedule: string): boolean {
   try {
     nextTime(schedule, 'UTC', new Date());
     return true;
-  } catch {
-    return false;
-  }
-}
-
-export function isTimeZone(timeZone: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en-GB', { timeZone });
-    return /^[A-Za-z]/.test(timeZone);
   } catch {
     return false;
   }

@@ -1,53 +1,14 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer, type RequestListener, type Server } from 'node:http';
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import CheckService from '@/modules/check/check.service';
 import { Check } from '@/modules/check/entities/Check';
 import SiteService from '@/modules/site/site.service';
 import { AddSitesDTO } from '@/modules/site/site.dto';
 import { Watch } from '@/modules/watch/entities/Watch';
-import { WatchSettingsDTO, type WatchSettingsForm } from '@/modules/watch/watch.dto';
+import { WatchSettingsDTO } from '@/modules/watch/watch.dto';
 import WatchService from '@/modules/watch/watch.service';
-import { testAddress } from './integration-env';
 import { createAdmin } from './user';
-
-const closing: (() => void)[] = [];
-afterEach(() => { for (const close of closing.splice(0)) close(); });
-
-function serve(digits: string, handler: RequestListener): Promise<string> {
-  const [host, port] = testAddress(digits).split(':') as [string, string];
-  const server: Server = createServer(handler);
-  closing.push(() => { server.closeAllConnections(); server.close(); });
-  return new Promise((resolve) => server.listen(Number(port), host, () => resolve(`http://${host}:${port}`)));
-}
-function start(file: string, env: Record<string, string | undefined>) {
-  const child: ChildProcess = spawn('node', ['--conditions=react-server', '--import', 'tsx', file], { env: { PATH: process.env.PATH!, ...env } as unknown as NodeJS.ProcessEnv });
-  closing.push(() => child.kill('SIGKILL'));
-  let output = '';
-  for (const stream of [child.stdout!, child.stderr!]) stream.setEncoding('utf8').on('data', (text: string) => { output += text; });
-  return { child, output: () => output, ended: new Promise<number | null>((resolve) => { child.once('exit', resolve); }) };
-}
-async function startFetcher(...digits: string[]) {
-  const fetcher = start('fetcher/index.ts', { FETCHER_SOCKET: process.env.FETCHER_SOCKET, FETCHER_ALLOWED_TARGETS: digits.map(testAddress).join(',') });
-  await expect.poll(fetcher.output, { timeout: 10_000 }).toContain('Fetcher started');
-  return fetcher;
-}
-async function startWorker() {
-  const { DATABASE_URL, ACCESS_TOKEN_SECRET, SETTINGS_ENCRYPTION_KEY, FETCHER_SOCKET } = process.env;
-  const worker = start('worker/index.ts', { DATABASE_URL, ACCESS_TOKEN_SECRET, SETTINGS_ENCRYPTION_KEY, FETCHER_SOCKET });
-  await expect.poll(worker.output, { timeout: 15_000 }).toContain('Worker started');
-  return worker;
-}
-async function add(url: string, input: Partial<WatchSettingsForm> = {}): Promise<string> {
-  const { userId } = await createAdmin();
-  const name = `site ${Math.random()}`;
-  await (await systemDataSource()).query('INSERT INTO "site" ("name") VALUES ($1)', [name]);
-  const [{ siteId }] = await (await systemDataSource()).query('SELECT "siteId" FROM "site" WHERE "name" = $1', [name]);
-  return WatchService.add(siteId, WatchSettingsDTO.parse({ name: 'Up', url, intervalSeconds: 30, ...input }), userId);
-}
-const watchOf = async (watchId: string) => (await systemRepository(Watch)).findOneByOrFail({ watchId });
-const checksOf = async (watchId: string) => (await systemRepository(Check)).find({ where: { watchId }, order: { startedAt: 'ASC' } });
+import { add, checksOf, serve, startFetcher, startWorker, watchOf } from './world';
 
 it('a watch is checked at once and then on time; another one that hangs does not delay it', async () => {
   const good = await serve('21', (_request, response) => { response.end('Welcome'); });
@@ -56,13 +17,14 @@ it('a watch is checked at once and then on time; another one that hangs does not
   const slow = await add(hanging.replace('127.0.0.1', 'localhost'), {});
   await (await systemRepository(Watch)).update({ watchId: slow }, { url: `${hanging}/`, host: 'other.example' });
   const watchId = await add(good, { mustContain: 'Welcome' });
-  await startFetcher('21', '22');
+  await startFetcher(['21', '22']);
   await startWorker();
   await expect.poll(async () => (await watchOf(watchId)).watchState, { timeout: 5_000 }).toBe('UP');
   const { plannedAt } = await watchOf(watchId);
-  await expect.poll(async () => (await checksOf(watchId)).length, { timeout: 40_000, interval: 500 }).toBe(2);
-  const second = (await checksOf(watchId))[1]!;
-  expect(second.plannedAt).toEqual(plannedAt);
+  // When the other one fails, this one is asked in between, because both stand on the same server.
+  const onTime = async () => (await checksOf(watchId)).find((check) => check.plannedAt.getTime() === plannedAt.getTime());
+  await expect.poll(onTime, { timeout: 40_000, interval: 500 }).toBeDefined();
+  const second = (await onTime())!;
   expect(second.startedAt.getTime() - plannedAt.getTime()).toBeLessThan(2_000);
   await expect.poll(async () => (await checksOf(slow))[0], { timeout: 25_000, interval: 500 }).toMatchObject({ checkResult: 'FAILED', reason: 'TIMEOUT' });
 }, 90_000);
@@ -71,7 +33,7 @@ it('goes down after two more quick looks, since the first failure, and keeps wha
   let isBroken = false;
   const address = await serve('21', (_request, response) => { response.statusCode = isBroken ? 500 : 200; response.end('Welcome'); });
   const watchId = await add(address, { intervalSeconds: 3_600 });
-  await startFetcher('21');
+  await startFetcher(['21']);
   await startWorker();
   await expect.poll(async () => (await watchOf(watchId)).watchState, { timeout: 5_000 }).toBe('UP');
   isBroken = true;
@@ -98,7 +60,7 @@ it('a worker that is killed in the middle loses no check, and none runs twice at
     if (isQuick) response.end('x');
   });
   const watchId = await add(address);
-  await startFetcher('21');
+  await startFetcher(['21']);
   const first = await startWorker();
   await expect.poll(() => running, { timeout: 5_000 }).toBe(1);
   first.child.kill('SIGKILL');
@@ -117,7 +79,7 @@ it('an orderly end gives the check back at once', async () => {
   let hits = 0;
   const address = await serve('21', () => { hits++; });
   const watchId = await add(address);
-  await startFetcher('21');
+  await startFetcher(['21']);
   const worker = await startWorker();
   await expect.poll(() => hits, { timeout: 5_000 }).toBe(1);
   worker.child.kill('SIGTERM');
@@ -130,7 +92,7 @@ it('missed checks are not made up for: one gap, one check, and the beat of befor
   const watchId = await add(address);
   const missed = new Date(Date.now() - 3 * 3_600_000);
   await (await systemRepository(Watch)).update({ watchId }, { nextCheckAt: missed, plannedAt: missed });
-  await startFetcher('21');
+  await startFetcher(['21']);
   await startWorker();
   await expect.poll(async () => (await checksOf(watchId)).map(({ checkResult }) => checkResult), { timeout: 10_000 }).toEqual(['NOT_MEASURED', 'OK']);
   expect((await checksOf(watchId))[0]).toMatchObject({ plannedAt: missed, reason: 'WATCHER_AWAY' });
@@ -152,7 +114,7 @@ it('headers are stored encrypted, never shown, and not taken to another host', a
   const watchId = await add(address, { headers: [{ name: 'X-Key', value: 'very-secret' }] });
   expect((await watchOf(watchId)).headers).not.toContain('very-secret');
   expect(JSON.stringify(await WatchService.list())).not.toMatch(/very-secret|"headers"/);
-  await startFetcher('21');
+  await startFetcher(['21']);
   const kept = { name: 'Up', headers: [{ name: 'X-Key', value: null }] };
   expect((await WatchService.try(WatchSettingsDTO.parse({ ...kept, url: `${address}/x` }), watchId)).verdict.result).toBe('OK');
   expect(seen).toEqual(['very-secret']);

@@ -1,19 +1,23 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import type { EntityManager } from 'typeorm';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { Check } from '@/modules/check/entities/Check';
 import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
 import { FETCH_SECONDS, type FetchAnswer } from '@/modules/fetcher/fetcher.types';
+import IncidentService from '@/modules/incident/incident.service';
 import { Watch } from './entities/Watch';
 import { advance, judge, type Verdict } from './watch.decide';
-import { WATCHER_AWAY_DETAIL } from './watch.messages';
+import { NO_NETWORK_DETAIL, WATCHER_AWAY_DETAIL } from './watch.messages';
+import { isOwnFault, REFERENCE_MS } from './watch.network';
 import { nextRegular } from './watch.schedule';
 import WatchService from './watch.service';
+import type { CheckReason } from './watch.types';
 
 const MAX_AT_ONCE = 50;
 /** Longer than any check can take. After it, a check whose worker was killed is made again. */
-const LEASE_MS = (FETCH_SECONDS + 10) * 1000;
+const LEASE_MS = (FETCH_SECONDS + 7) * 1000 + REFERENCE_MS;
 /** Later than this, there is a gap in the history. Longer than a lease, so that a restart alone is none. */
 const LATE_MS = 60_000;
 
@@ -75,10 +79,19 @@ export class WatchKeeper {
       }
       logger.warn(`${watch.name} could not be checked`, error);
     }
-    await this.store({ watch, leaseId, plannedAt, startedAt }, answer, answer && judge(answer, watch.settings));
+    const verdict = answer && judge(answer, watch.settings);
+    const isOurs = verdict !== null && await isOwnFault(verdict.reason);
+    await this.store({ watch, leaseId, plannedAt, startedAt }, answer, isOurs ? null : verdict, isOurs ? 'NO_NETWORK' : 'FETCHER_AWAY');
   }
 
-  private async store({ watch, leaseId, plannedAt, startedAt }: Taken, answer: FetchAnswer | null, verdict: Verdict | null): Promise<void> {
+  /** What stands on the same server, or depends on this one, probably fails too. Asked now, even if it was well a second ago, all of it is in one message. */
+  private async askNeighbours(manager: EntityManager, { watchId, dependsOnId }: Watch, serverAddress: string | null, now: Date): Promise<void> {
+    await manager.query(
+      `UPDATE "watch" SET "nextCheckAt" = $1 WHERE NOT "isPaused" AND "watchId" <> $2 AND "watchState" IN ('UP', 'SLOW') AND "nextCheckAt" > $1 AND "leaseId" IS NULL
+       AND ("serverAddress" = $3 OR "dependsOnId" = $2 OR "watchId" = $4)`, [now, watchId, serverAddress, dependsOnId]);
+  }
+
+  private async store({ watch, leaseId, plannedAt, startedAt }: Taken, answer: FetchAnswer | null, verdict: Verdict | null, whyNot: CheckReason): Promise<void> {
     const { watchId } = watch;
     const now = new Date();
     const regular = nextRegular(watch, watchId, watch.plannedAt, now);
@@ -92,17 +105,24 @@ export class WatchKeeper {
           watchState: next.state, streak: next.streak, lastMs: answer?.steps.total ?? null, lastReason: verdict.reason, lastDetail: verdict.detail,
           // It went down when it failed first, not when that was certain.
           ...(isChanged && next.state !== 'DOWN' ? { stateSince: startedAt } : {}),
-        } : { lastReason: 'FETCHER_AWAY' as const, lastDetail: null }),
+        } : { lastReason: whyNot, lastDetail: whyNot === 'NO_NETWORK' ? NO_NETWORK_DETAIL : null }),
+        ...(answer?.address ? { serverAddress: answer.address } : {}),
       });
       // Changed, paused or deleted meanwhile, or taken over after the lease had ended.
       if (affected !== 1) return;
+      if (isChanged && verdict) {
+        if (next.state === 'DOWN') await IncidentService.wentDown(manager, watch, { since: watch.stateSince, reason: verdict.reason, detail: verdict.detail }, now);
+        if (watch.watchState === 'DOWN') await IncidentService.cameBack(manager, watchId, now);
+        if (next.state === 'SLOW') await IncidentService.gotSlow(manager, watch, verdict.detail, now);
+        if (next.state === 'SUSPECT') await this.askNeighbours(manager, watch, answer?.address ?? watch.serverAddress, now);
+      }
       const base = { watchId, startedAt, plannedAt };
       if (startedAt.getTime() - plannedAt.getTime() > LATE_MS) {
         await manager.insert(Check, { ...base, startedAt: new Date(startedAt.getTime() - 1), checkId: randomUUID(), checkResult: 'NOT_MEASURED', reason: 'WATCHER_AWAY', detail: WATCHER_AWAY_DETAIL });
       }
       const isFirstFailure = verdict?.result === 'FAILED' && !['SUSPECT', 'DOWN'].includes(watch.watchState);
       await manager.insert(Check, {
-        ...base, checkId: randomUUID(), checkResult: verdict?.result ?? 'NOT_MEASURED', reason: verdict ? verdict.reason : 'FETCHER_AWAY', detail: verdict?.detail ?? null,
+        ...base, checkId: randomUUID(), checkResult: verdict?.result ?? 'NOT_MEASURED', reason: verdict ? verdict.reason : whyNot, detail: verdict ? verdict.detail : whyNot === 'NO_NETWORK' ? NO_NETWORK_DETAIL : null,
         nameMs: answer?.steps.name ?? null, connectMs: answer?.steps.connect ?? null, tlsMs: answer?.steps.tls ?? null, firstByteMs: answer?.steps.firstByte ?? null, totalMs: answer?.steps.total ?? null,
         statusCode: answer?.status ?? null,
         // PostgreSQL takes no NUL in a text.

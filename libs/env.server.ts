@@ -1,5 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
+import { isTimeZone } from '@/libs/utils/time-zone';
 
 /** Of the panel and the worker. The fetcher has its own, much shorter one in ./env.fetcher. */
 const ServerEnvSchema = z.object({
@@ -11,6 +12,14 @@ const ServerEnvSchema = z.object({
   /** The panel's own address, for sign-in and for links in messages. */
   PANEL_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3500'),
   FETCHER_SOCKET: z.string().min(1).default('run/fetcher.sock'),
+  /** For messages by e-mail: smtps://user:password@host:465, both parts URL-encoded. */
+  SMTP_URL: z.string().regex(/^(smtps?:\/\/.+)?$/, 'must be a smtps:// address').optional(),
+  MAIL_FROM: z.union([z.literal(''), z.email()]).optional(),
+  /** The clock in messages. */
+  TIME_ZONE: z.string().refine(isTimeZone, 'is not a known time zone').default('UTC'),
+  /** Two unrelated sites that are always there. If none answers, the fault is ours and nothing is said about the watched sites. */
+  NETWORK_REFERENCES: z.string().default('https://www.google.com/generate_204,https://www.cloudflare.com/cdn-cgi/trace')
+    .transform((text) => text.split(',').map((part) => part.trim())).refine((list) => list.length >= 2 && list.every((part) => URL.canParse(part)), 'must be at least two addresses'),
   /** The only way to sign in: an account of another site, by OpenID Connect. All four or none; without them nobody can. */
   SSO_ISSUER: z.union([z.literal(''), z.url({ protocol: /^https?$/ }).refine((value) => !value.endsWith('/'), 'must not end with a slash')]).optional(),
   SSO_CLIENT_ID: z.string().optional(),
@@ -21,7 +30,8 @@ const ServerEnvSchema = z.object({
   const filled = [SSO_ISSUER, SSO_CLIENT_ID, SSO_CLIENT_SECRET].filter(Boolean).length;
   // The address to come back to is filled in already in .env.example, so it alone means nothing.
   return filled === 0 || (filled === 3 && Boolean(SSO_REDIRECT_URI));
-}, { path: ['SSO_ISSUER'], message: 'SSO_ISSUER, SSO_CLIENT_ID, SSO_CLIENT_SECRET and SSO_REDIRECT_URI belong together' });
+}, { path: ['SSO_ISSUER'], message: 'SSO_ISSUER, SSO_CLIENT_ID, SSO_CLIENT_SECRET and SSO_REDIRECT_URI belong together' })
+  .refine(({ SMTP_URL, MAIL_FROM }) => !SMTP_URL || Boolean(MAIL_FROM), { path: ['SMTP_URL'], message: 'needs MAIL_FROM as well' });
 
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;
 

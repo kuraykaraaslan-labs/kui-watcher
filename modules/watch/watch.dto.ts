@@ -48,6 +48,8 @@ export const WatchSettingsDTO = RhythmSchema.extend({
   mustNotContain: z.string().max(1_000).default(''),
   slowMs: z.union([z.literal('').transform(() => null), z.null(), z.coerce.number<number | string>().int().min(50, 'Use at least 50 milliseconds').max(20_000, 'Use at most 20000 milliseconds')]).default(DEFAULT_SLOW_MS),
   headers: z.array(HeaderSchema).max(20).refine((list) => new Set(list.map(({ name }) => name.toLowerCase())).size === list.length, 'Each header can be there once').default([]),
+  dependsOnId: z.uuid().nullable().default(null),
+  channelIds: z.array(z.uuid()).max(100).nullable().default(null),
   /** Left out: the stored one stays, unless the address changes. */
   sample: SampleSchema.nullable().optional(),
 }).superRefine(({ rhythm, schedule, timeZone, method, mustContain, mustNotContain }, context) => {

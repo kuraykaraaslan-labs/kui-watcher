@@ -27,8 +27,8 @@ export function judge(answer: FetchAnswer, settings: HttpSettings): Verdict {
   return { result: 'OK', reason: null, detail: null };
 }
 
-/** How long to wait before a failure is looked at again: the 1st and the 2nd time. */
-const AGAIN_SECONDS = [10, 20];
+/** Looked at again 10 and 20 seconds after the first failure. */
+const AGAIN_SECONDS = [10, 10];
 /** So many in a row make a watch slow, or quick again. One slow answer says nothing. */
 const SLOW_IN_A_ROW = 3;
 

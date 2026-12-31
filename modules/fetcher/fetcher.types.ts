@@ -22,6 +22,8 @@ export type FetchFailure = z.infer<typeof FetchFailureEnum>;
 export const FetchOrderSchema = z.object({
   url: z.string().max(4_000),
   method: FetchMethodEnum.default('GET'),
+  /** Only with POST. */
+  body: z.string().max(100_000).optional(),
   /** Sent to this host only, never to another one after a redirect. */
   headers: z.record(z.string(), z.string()).default({}),
   followRedirects: z.boolean().default(true),
@@ -36,6 +38,8 @@ export const FetchAnswerSchema = z.object({
   /** After redirects. */
   url: z.string(),
   redirects: z.number().int(),
+  /** The address of the server that was asked last. */
+  address: z.string().nullable(),
   status: z.number().int().nullable(),
   headers: z.record(z.string(), z.string()),
   /** The beginning of the answer, as text. It comes from strangers: show it as text only. */

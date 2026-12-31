@@ -8,6 +8,7 @@ import AuditLogService from '@/modules/audit_log/audit_log.service';
 import type { AuditAction } from '@/modules/audit_log/audit_log.types';
 import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
 import type { FetchAnswer, FetchOrder } from '@/modules/fetcher/fetcher.types';
+import IncidentService from '@/modules/incident/incident.service';
 import { Watch } from './entities/Watch';
 import { judge, wantedTexts, type Verdict } from './watch.decide';
 import type { WatchSettingsInput } from './watch.dto';
@@ -58,7 +59,7 @@ export default class WatchService {
     const rhythm = rhythmOf(input);
     await manager.insert(Watch, {
       watchId, siteId, name: input.name, watchKind: 'HTTP', url: input.url, host: new URL(input.url).hostname, settings: settingsOf(input), ...rhythm,
-      ...closeHeaders(watchId, completeHeaders(input, null)), sample: storable(input.sample ?? null), nextCheckAt: now, plannedAt: firstRegular(rhythm, watchId, now), stateSince: now,
+      ...closeHeaders(watchId, completeHeaders(input, null)), sample: storable(input.sample ?? null), dependsOnId: input.dependsOnId, channelIds: input.channelIds, nextCheckAt: now, plannedAt: firstRegular(rhythm, watchId, now), stateSince: now,
     });
     return watchId;
   }
@@ -75,8 +76,10 @@ export default class WatchService {
     await this.edit(watchId, async (watch, manager) => {
       const rhythm = rhythmOf(input);
       const isElsewhere = watch.url !== input.url;
+      await this.refuseRing(manager, watchId, input.dependsOnId);
+      if (isElsewhere) await IncidentService.letGo(manager, watchId, now);
       await manager.update(Watch, { watchId }, {
-        name: input.name, url: input.url, host: new URL(input.url).hostname, settings: settingsOf(input), ...rhythm, ...closeHeaders(watchId, completeHeaders(input, watch)),
+        name: input.name, url: input.url, host: new URL(input.url).hostname, settings: settingsOf(input), ...rhythm, dependsOnId: input.dependsOnId, channelIds: input.channelIds, ...closeHeaders(watchId, completeHeaders(input, watch)),
         ...(input.sample !== undefined || isElsewhere ? { sample: storable(input.sample ?? null) } : {}),
         ...(watch.isPaused ? {} : { nextCheckAt: now }), plannedAt: firstRegular(rhythm, watchId, now),
         // What is running now was asked with the old settings.
@@ -90,6 +93,7 @@ export default class WatchService {
   static async setPaused(watchId: string, isPaused: boolean, userId: string, now = new Date()): Promise<void> {
     await this.edit(watchId, async (watch, manager) => {
       if (watch.isPaused === isPaused) return;
+      if (isPaused) await IncidentService.letGo(manager, watchId, now);
       // Nothing is known about the time of the pause, so a state from before it does not count any more.
       await manager.update(Watch, { watchId }, {
         isPaused, leaseId: null, leaseUntil: null, nextCheckAt: isPaused ? null : now, plannedAt: firstRegular(watch, watchId, now),
@@ -101,6 +105,7 @@ export default class WatchService {
 
   static async remove(watchId: string, userId: string): Promise<void> {
     await this.edit(watchId, async (watch, manager) => {
+      await IncidentService.letGo(manager, watchId, new Date());
       await manager.delete(Watch, { watchId });
       await this.record(manager, userId, 'WATCH_REMOVED', watch.name, watch.url);
     });
@@ -143,6 +148,15 @@ export default class WatchService {
       if (!watch) throw new AppError(WatchMessages.NOT_FOUND, 404);
       await work(watch, manager);
     });
+  }
+
+  private static async refuseRing(manager: EntityManager, watchId: string, dependsOnId: string | null): Promise<void> {
+    const seen = new Set<string>();
+    for (let next = dependsOnId; next && !seen.has(next);) {
+      if (next === watchId) throw new AppError(WatchMessages.RING, 400);
+      seen.add(next);
+      next = (await manager.findOneBy(Watch, { watchId: next }))?.dependsOnId ?? null;
+    }
   }
 
   private static record(manager: EntityManager, userId: string, action: AuditAction, target: string, detail: string): Promise<void> {

@@ -11,7 +11,7 @@ const KINDS = [{ value: 'INTERVAL', label: 'At an interval' }, { value: 'TIMES',
 const textOf = (intervalSeconds: number): string => rhythmText({ intervalSeconds, schedule: null, timeZone: null });
 
 export const ownTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const zones = (): { value: string; label: string }[] => [...new Set(['UTC', ownTimeZone(), ...Intl.supportedValuesOf('timeZone')])].map((value) => ({ value, label: value }));
+export const zones = (): { value: string; label: string }[] => [...new Set(['UTC', ownTimeZone(), ...Intl.supportedValuesOf('timeZone')])].map((value) => ({ value, label: value }));
 
 /** The next three times, so that a slip in the five fields is seen before it matters. */
 export function upcoming(schedule: string, timeZone: string, now = new Date()): string | null {

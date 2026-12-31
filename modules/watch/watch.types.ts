@@ -11,7 +11,7 @@ export type WatchState = z.infer<typeof WatchStateEnum>;
 export const CheckResultEnum = z.enum(['OK', 'SLOW', 'FAILED', 'NOT_MEASURED']);
 export type CheckResult = z.infer<typeof CheckResultEnum>;
 
-export const CheckReasonEnum = z.enum([...FetchFailureEnum.options, 'STATUS', 'TEXT_MISSING', 'TEXT_PRESENT', 'WATCHER_AWAY', 'FETCHER_AWAY']);
+export const CheckReasonEnum = z.enum([...FetchFailureEnum.options, 'STATUS', 'TEXT_MISSING', 'TEXT_PRESENT', 'WATCHER_AWAY', 'FETCHER_AWAY', 'NO_NETWORK']);
 export type CheckReason = z.infer<typeof CheckReasonEnum>;
 
 /** What makes an answer good. Kept as JSON, because each kind of watch has its own. */
@@ -50,6 +50,10 @@ export const SafeWatchSchema = z.object({
   settings: HttpSettingsSchema,
   headerNames: z.array(z.string()),
   isPaused: z.boolean(),
+  /** While that one is down, this one does not open an incident of its own. */
+  dependsOnId: z.uuid().nullable(),
+  /** Null: the channels whose tags fit. */
+  channelIds: z.array(z.uuid()).nullable(),
   watchState: WatchStateEnum,
   stateSince: z.date(),
   /** False: the last check could not be made, so the state is the one from before. */

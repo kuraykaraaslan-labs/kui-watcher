@@ -22,6 +22,13 @@ const LABELS: Record<AuditAction, { text: string; variant: 'neutral' | 'success'
   WATCH_PAUSED: { text: 'Watch paused', variant: 'warning' },
   WATCH_RESUMED: { text: 'Watch goes on', variant: 'neutral' },
   WATCH_REMOVED: { text: 'Watch removed', variant: 'warning' },
+  CHANNEL_ADDED: { text: 'Channel added', variant: 'neutral' },
+  CHANNEL_CHANGED: { text: 'Channel changed', variant: 'warning' },
+  CHANNEL_REMOVED: { text: 'Channel removed', variant: 'warning' },
+  MAINTENANCE_ADDED: { text: 'Maintenance planned', variant: 'warning' },
+  MAINTENANCE_REMOVED: { text: 'Maintenance removed', variant: 'neutral' },
+  INCIDENT_ACKNOWLEDGED: { text: 'Incident known', variant: 'neutral' },
+  INCIDENT_REOPENED: { text: 'Reminders wanted again', variant: 'neutral' },
 };
 
 const COLUMNS: TableColumn<AuditLogRow>[] = [
