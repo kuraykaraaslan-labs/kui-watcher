@@ -1,10 +1,14 @@
 #!/bin/bash
 # kui-watcher-run [--version <commit>] <command>...: runs a command of kui-watcher as its user and with its settings, for example
 #   kui-watcher-run npm run migration:show
+# Not through `systemd-run --wait`: on a busy machine that can miss the end of the command and then waits for ever.
 set -euo pipefail
 FOLDER=/opt/kui-watcher/app
 if [ "${1:-}" = --version ]; then FOLDER=/opt/kui-watcher/versions/$2; shift 2; fi
 [ $# -gt 0 ] || { sed -n 2,3p "$0"; exit 1; }
-if [ -t 0 ] && [ -t 1 ]; then WAY=--pty; else WAY=--pipe; fi
-exec systemd-run --quiet --wait --collect "$WAY" -p User=kui-watcher -p Group=kui-watcher -p "WorkingDirectory=$(realpath "$FOLDER")" -p PrivateTmp=yes \
-  -p EnvironmentFile=/etc/kui-watcher/env -E HOME=/tmp -E NPM_CONFIG_UPDATE_NOTIFIER=false -E PATH=/opt/kui-watcher/node/bin:/usr/bin:/bin -- /usr/bin/env "$@"
+OWN=$(mktemp -d /tmp/kui-watcher-run.XXXXXXXX); trap 'rm -rf "${OWN:?}"' EXIT
+chown kui-watcher:kui-watcher "$OWN"
+cd "$(realpath "$FOLDER")"
+# Only its own settings, nothing of whoever calls. They go through the environment, because everybody can read arguments.
+env -i HOME="$OWN" TMPDIR="$OWN" TERM="${TERM:-dumb}" LANG=C.UTF-8 NPM_CONFIG_UPDATE_NOTIFIER=false PATH=/opt/kui-watcher/node/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  bash -c 'set -a; . /etc/kui-watcher/env; set +a; exec setpriv --reuid=kui-watcher --regid=kui-watcher --init-groups --no-new-privs --inh-caps=-all -- "$@"' run "$@"

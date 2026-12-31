@@ -27,6 +27,10 @@ it('every script is valid bash', () => {
   for (const script of scripts) execFileSync('bash', ['-n', script]);
 });
 
+it('no script waits for the end of a unit in a way that can miss it', () => {
+  for (const name of readdirSync(here).filter((one) => one.endsWith('.sh'))) expect(readFileSync(path.join(here, name), 'utf8').replace(/^\s*#.*$/gm, '')).not.toMatch(/systemd-run[^\n]*--wait/);
+});
+
 it('the watcher and the second place bring the same Node', () => {
   const [one, other] = ['install.sh', 'outside/place.sh'].map((name) => readFileSync(path.join(here, name), 'utf8').match(/^NODE\w*=.+$/gm));
   expect(one).toHaveLength(2);

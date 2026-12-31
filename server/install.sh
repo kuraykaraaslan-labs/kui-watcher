@@ -140,10 +140,17 @@ if [ ! -e "$VERSIONS/$VERSION/.installed" ]; then
   rm -rf "${VERSIONS:?}/$VERSION"
   cp -r --no-preserve=ownership "$SOURCE" "$VERSIONS/$VERSION"
   chown -R kui-watcher:kui-watcher "$VERSIONS/$VERSION"
-  # Through env, because systemd looks for a program in its own PATH and not in the one given here.
+  # Through env, because systemd looks for a program in its own PATH and not in the one given here. Asked for its end again and
+  # again, because `systemd-run --wait` can miss it on a busy machine and then waits for ever.
   build() {
-    systemd-run --quiet --wait --pipe --collect -p User=kui-watcher -p Group=kui-watcher -p "WorkingDirectory=$VERSIONS/$VERSION" -p InaccessiblePaths=/etc/kui-watcher -p NoNewPrivileges=yes -p PrivateTmp=yes \
-      -p Nice=10 -p MemoryMax=3500M -E HOME=/tmp -E NEXT_TELEMETRY_DISABLED=1 -E "PATH=$HOME_DIR/node/bin:/usr/bin:/bin" -- /usr/bin/env "$@" >"$TEMP/build.log" 2>&1 </dev/null || { tail -40 "$TEMP/build.log"; fail "failed: $*"; }
+    local unit=kui-watcher-build.service
+    systemctl reset-failed "$unit" 2>/dev/null || true
+    : > "$TEMP/build.log"
+    systemd-run --quiet --unit="$unit" -p RemainAfterExit=yes -p "StandardOutput=append:$TEMP/build.log" -p "StandardError=append:$TEMP/build.log" -p User=kui-watcher -p Group=kui-watcher -p "WorkingDirectory=$VERSIONS/$VERSION" -p InaccessiblePaths=/etc/kui-watcher \
+      -p NoNewPrivileges=yes -p PrivateTmp=yes -p Nice=10 -p MemoryMax=3500M -E HOME=/tmp -E NEXT_TELEMETRY_DISABLED=1 -E NPM_CONFIG_UPDATE_NOTIFIER=false -E "PATH=$HOME_DIR/node/bin:/usr/bin:/bin" -- /usr/bin/env "$@"
+    while [ "$(systemctl show -p SubState --value "$unit")" = running ]; do sleep 1; done
+    if [ "$(systemctl show -p SubState --value "$unit")" != exited ]; then tail -40 "$TEMP/build.log"; systemctl reset-failed "$unit" 2>/dev/null || true; fail "failed: $*"; fi
+    systemctl stop "$unit"
   }
   # One from pack.sh was built on another computer.
   [ -e "$SOURCE/.built" ] || { build npm ci --no-audit --no-fund; build npm run build; }
@@ -161,6 +168,9 @@ if [ "$BEFORE" != "$VERSIONS/$VERSION" ]; then
   [ -z "$BEFORE" ] || basename "$BEFORE" > "$HOME_DIR/before"
   ln -sfn "$VERSIONS/$VERSION" "$APP.new"; mv -T "$APP.new" "$APP"
   say "now $VERSION"; CHANGED+='all '
+else
+  # Nothing to do, unless a way back was cut off half way.
+  kui-watcher-run npm run migration:run >"$TEMP/migrate.log" 2>&1 || { tail -20 "$TEMP/migrate.log"; fail 'the database could not be brought up to date'; }
 fi
 systemctl enable -q kui-watcher-firewall "${SERVICES[@]}"
 systemctl enable -q --now kui-watcher-backup.timer
