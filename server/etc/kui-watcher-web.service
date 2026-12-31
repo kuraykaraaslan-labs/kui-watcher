@@ -1,0 +1,43 @@
+[Unit]
+Description=The panel of kui-watcher
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+User=kui-watcher
+Group=kui-watcher
+Slice=kui-watcher.slice
+WorkingDirectory=/opt/kui-watcher/app
+EnvironmentFile=/etc/kui-watcher/env
+ExecStart=/opt/kui-watcher/node/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1
+Restart=always
+RestartSec=2
+# The sockets of the fetcher and the browser belong to these groups.
+SupplementaryGroups=kui-watcher-fetch kui-watcher-browser
+Environment=NEXT_TELEMETRY_DISABLED=1
+MemoryMax=700M
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/etc/kui-watcher -/var/backups/kui-watcher
+
+[Install]
+WantedBy=multi-user.target

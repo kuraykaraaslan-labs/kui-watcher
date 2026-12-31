@@ -1,0 +1,11 @@
+[Unit]
+Description=kui-watcher, all of it
+
+# Whatever goes wrong in it, the rest of the machine keeps its memory and its CPU.
+[Slice]
+MemoryHigh=1200M
+MemoryMax=1500M
+MemorySwapMax=256M
+CPUWeight=30
+IOWeight=30
+TasksMax=300

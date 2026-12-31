@@ -16,5 +16,6 @@
 - [ ] It ran for a week without a false alert.
 
 **Notes**
-- The installer, its instructions and the test of the backup are written but not in the repository yet: they are being tried in a
-  test machine first. A script that runs as root on a server is published only after it has worked once from beginning to end.
+- Tried in a test machine from beginning to end: a fresh installation, installing again (changes nothing), backup and restore, and
+  the rules of the fetcher. Still open there: an update, the way back, and a restart of the machine.
+- A server with less than 4 GB gets a version that was built elsewhere: `server/pack.sh`.

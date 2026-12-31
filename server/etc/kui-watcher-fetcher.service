@@ -1,0 +1,44 @@
+[Unit]
+Description=The fetcher of kui-watcher: the only part that opens the addresses of strangers
+After=network-online.target kui-watcher-firewall.service
+Wants=network-online.target kui-watcher-firewall.service
+# Without its rules it does not run.
+Requires=kui-watcher-firewall.service
+
+[Service]
+User=kui-watcher-fetch
+Group=kui-watcher-fetch
+Slice=kui-watcher.slice
+WorkingDirectory=/opt/kui-watcher/app
+EnvironmentFile=/etc/kui-watcher/fetcher.env
+ExecStart=/opt/kui-watcher/node/bin/node --conditions=react-server --import tsx fetcher/index.ts
+Restart=always
+RestartSec=2
+RuntimeDirectory=kui-watcher
+RuntimeDirectoryMode=0750
+MemoryMax=400M
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/etc/kui-watcher -/var/backups/kui-watcher
+
+[Install]
+WantedBy=multi-user.target

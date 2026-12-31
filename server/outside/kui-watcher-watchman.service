@@ -1,0 +1,16 @@
+[Unit]
+Description=Looks whether kui-watcher works
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kui-watcher-watchman
+StateDirectory=kui-watcher-watchman
+StateDirectoryMode=0700
+TimeoutStartSec=3min
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryMax=100M

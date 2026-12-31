@@ -7,7 +7,7 @@ const SECRETS: Record<string, RegExp> = {
   'a private key': /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   'an access token': /\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9-]{30,}|xox[abpr]-[\w-]{20,}|\d{8,10}:AA[\w-]{33})\b/,
   'an address with a password': /\b(postgres(ql)?|smtps?|https?|rediss?):\/\/[^\s:/@'"`]+:(?!password@|unused@)[^\s@/'"`$]{4,}@/,
-  'a filled-in secret': /^(ACCESS_TOKEN_SECRET|SETTINGS_ENCRYPTION_KEY|SSO_CLIENT_SECRET|SMTP_URL)=\S+/m,
+  'a filled-in secret': /^(ACCESS_TOKEN_SECRET|SETTINGS_ENCRYPTION_KEY|SSO_CLIENT_SECRET|SMTP_URL)=(?!'(\.\.\.|smtps:\/\/[^\s@]*@mail\.example\.com:465)'$)\S+/m,
 };
 
 it('nothing that Git would publish holds a secret', () => {

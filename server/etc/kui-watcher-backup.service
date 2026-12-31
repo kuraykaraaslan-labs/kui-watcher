@@ -1,0 +1,9 @@
+[Unit]
+Description=Backup of kui-watcher
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kui-watcher-backup
+Nice=10
+IOSchedulingClass=idle

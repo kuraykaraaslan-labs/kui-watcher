@@ -1,0 +1,43 @@
+[Unit]
+Description=The worker of kui-watcher: schedule, decisions, messages
+After=network-online.target postgresql.service kui-watcher-fetcher.service
+Wants=network-online.target postgresql.service kui-watcher-fetcher.service
+
+[Service]
+User=kui-watcher
+Group=kui-watcher
+Slice=kui-watcher.slice
+WorkingDirectory=/opt/kui-watcher/app
+EnvironmentFile=/etc/kui-watcher/env
+ExecStart=/opt/kui-watcher/node/bin/node --conditions=react-server --import tsx worker/index.ts
+Restart=always
+RestartSec=2
+# The sockets of the fetcher and the browser belong to these groups.
+SupplementaryGroups=kui-watcher-fetch kui-watcher-browser
+MemoryMax=500M
+TimeoutStopSec=45
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/etc/kui-watcher -/var/backups/kui-watcher
+
+[Install]
+WantedBy=multi-user.target

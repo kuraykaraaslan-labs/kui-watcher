@@ -1,0 +1,16 @@
+[Unit]
+Description=The rules for the fetcher of kui-watcher
+After=nftables.service network-pre.target
+# "nftables.service" empties all rules when it starts or reloads; then these are written again.
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/kui-watcher-firewall up
+ExecReload=/usr/local/sbin/kui-watcher-firewall up
+ExecStop=/usr/local/sbin/kui-watcher-firewall down
+
+[Install]
+WantedBy=multi-user.target
