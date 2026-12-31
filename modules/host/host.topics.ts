@@ -8,17 +8,17 @@ const PERCENT = { unit: '%', warn: 80, bad: 95 } as const;
 /** What is known about each kind of service: few values, and limits that make sense from the start. */
 export const SERVICES: Record<string, ServiceRule> = {
   postgresql: { name: 'PostgreSQL', values: { connections: { label: 'Connections', unit: '' }, connectionsPercent: { label: 'Connections in use', ...PERCENT }, longest: { label: 'Longest query', unit: 's', warn: 3_600 }, replication: { label: 'Replication behind', unit: 's', warn: 60, bad: 900, minutes: 5 }, wraparound: { label: 'Until it needs a vacuum', unit: '%', warn: 50, bad: 80 }, size: { label: 'Size', unit: 'B' } } },
-  redis: { name: 'Redis', values: { memory: { label: 'Memory', unit: 'B' }, memoryPercent: { label: 'Memory of its limit', unit: '%', warn: 90, minutes: 10 }, clients: { label: 'Clients', unit: '' }, evicted: { label: 'Thrown out for lack of space', unit: '/s' }, unsaved: { label: 'Changes since the last save', unit: '' }, saveFailed: { label: 'The last save failed', unit: '', warn: 1 } } },
+  redis: { name: 'Redis', values: { memory: { label: 'Memory', unit: 'B' }, memoryPercent: { label: 'Memory of its limit', unit: '%', warn: 90, minutes: 10 }, clients: { label: 'Clients', unit: '' }, saved: { label: 'Last save, ago', unit: 's' }, evicted: { label: 'Thrown out for lack of space', unit: '/s' }, unsaved: { label: 'Changes since the last save', unit: '' }, saveFailed: { label: 'The last save failed', unit: '', warn: 1 } } },
   mysql: { name: 'MySQL', values: { connections: { label: 'Connections', unit: '' }, connectionsPercent: { label: 'Connections in use', ...PERCENT }, slow: { label: 'Slow queries', unit: '/s' }, replication: { label: 'Replication behind', unit: 's', warn: 60, bad: 900, minutes: 5 } } },
   nginx: { name: 'nginx', values: { connections: { label: 'Open connections', unit: '' }, answers: { label: 'Answers', unit: '/s' }, errors: { label: 'Errors of its own (5xx)', unit: '%', warn: 10, bad: 50, minutes: 5 } } },
-  caddy: { name: 'Caddy', values: {} },
+  caddy: { name: 'Caddy', values: { answers: { label: 'Answers', unit: '/s' }, errors: { label: 'Errors of its own (5xx)', unit: '%', warn: 10, bad: 50, minutes: 5 } } },
   mail: { name: 'Mail', values: { queue: { label: 'Mails that wait', unit: '', warn: 100, minutes: 15 }, oldest: { label: 'The oldest of them', unit: 's', warn: 14_400 } } },
   wireguard: { name: 'WireGuard', values: { peers: { label: 'Peers', unit: '' }, present: { label: 'Of them there', unit: '' } } },
   // They greet each other every two minutes as long as there is something to say.
   peer: { name: 'WireGuard peer', values: { handshake: { label: 'Last greeting', unit: 's', bad: 240 }, received: { label: 'Received', unit: 'B/s' }, sent: { label: 'Sent', unit: 'B/s' } } },
   openvpn: { name: 'OpenVPN', values: { clients: { label: 'Connected', unit: '' }, certDays: { label: 'Its certificate ends in', unit: 'days', warn: 21, bad: 3, isLow: true } } },
   docker: { name: 'Docker', values: { running: { label: 'Running containers', unit: '' }, all: { label: 'All containers', unit: '' } } },
-  container: { name: 'Container', values: { memory: { label: 'Memory', unit: 'B' } } },
+  container: { name: 'Container', values: { memory: { label: 'Memory', unit: 'B' }, cpu: { label: 'Of one processor', unit: '%' } } },
   refused: { name: 'Refused', values: { refused: { label: 'Refused by the firewall', unit: '/s', jump: 10, least: 1 } } },
   logins: { name: 'Refused logins', values: { failed: { label: 'Refused in the last hour', unit: '', jump: 10, least: 200 } } },
   bans: { name: 'Bans', values: { banned: { label: 'Banned addresses', unit: '' } } },
@@ -36,7 +36,7 @@ export const TOPICS: Record<string, { name: string; keys: Record<string, ValueRu
   MEMORY: { name: 'Memory', keys: { mem: { label: 'Memory in use', unit: '%', warn: 90, bad: 97, minutes: 10 }, swap: { label: 'Swap in use', unit: '%', warn: 80, minutes: 10 } } },
   LOAD: { name: 'Load', keys: { cpu: { label: 'Processor', unit: '%', warn: 95, minutes: 30 }, load: { label: 'Programs that want to run', unit: '' }, temp: { label: 'Temperature', unit: '°C', warn: 85, bad: 95, minutes: 5 }, in: { label: 'Received', unit: 'B/s' }, out: { label: 'Sent', unit: 'B/s' }, cardErrors: { label: 'Faults of the network card', unit: '/s', warn: 1, minutes: 10 } } },
   UNITS: { name: 'Services', keys: {} },
-  POWER: { name: 'Power', keys: { battery: { label: 'Battery', unit: '%', bad: 20, isLow: true }, onBattery: { label: 'Runs on battery', unit: '', warn: 1 } } },
+  POWER: { name: 'Power', keys: { battery: { label: 'Battery', unit: '%', bad: 20, isLow: true }, onBattery: { label: 'Runs on battery', unit: '', warn: 1 }, batteryLeft: { label: 'The battery lasts for', unit: 's', bad: 600, isLow: true } } },
   HARDWARE: { name: 'Hardware', keys: {} },
   // A few days, because most servers install them by themselves at night.
   UPDATES: { name: 'Updates', keys: { security: { label: 'Security updates that wait', unit: '', warn: 1, minutes: 3 * 1_440 }, updates: { label: 'All that wait', unit: '' } } },

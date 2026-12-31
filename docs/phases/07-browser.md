@@ -4,7 +4,7 @@
 
 **Tasks**
 - [x] A watch can switch to a headless browser; it is suggested when the plain page has almost no text.
-- [ ] One page at a time, a fresh profile each, with its own user, sandbox, memory limit and time limit. The network rules of the fetcher hold for every request of the page.
+- [x] One page at a time, a fresh profile each, with its own user, sandbox, memory limit and time limit. The network rules of the fetcher hold for every request of the page.
 - [x] Wait for a part to appear; click away a cookie notice named by the owner; block images, fonts and video.
 - [x] A screenshot with every change; optional comparison of a region of the picture, with a tolerance.
 - [x] The shortest interval is 15 minutes.
@@ -31,5 +31,7 @@
   A try that fails is repeated after an hour.
 - The browser makes the picture small itself, so nothing outside of its sandbox decodes what a stranger drew. The worker only looks at the first
   bytes: a WebP of exactly this size, at most 600 KB. It takes one at a time, behind the checks that wait for the browser.
-- **Not done yet:** a week with a real page. One page at a time, a fresh profile, the limits and the rules of the fetcher are tested; the user, the unit with its sandbox and the
-  firewall have not run on a server so far, so that task stays open.
+- The unit with its user, its sandbox and the firewall was tried in a test machine: a page that only its script fills was read, and private addresses were refused by the
+  program and by the firewall alone. The first try found that the unit ended the browser for a harmless question about memory keys; corrected. That machine
+  only imitates a processor, so nothing can be said about the time there.
+- **Not done yet:** a week with a real page.

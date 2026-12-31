@@ -3,11 +3,11 @@
 **Goal:** a small agent tells how each server is, and the panel says what needs attention.
 
 **Tasks**
-- [ ] The agent, as in section 7 of the architecture: one file, a user of its own, no open port, no orders. Installed with one line that the panel shows, with a token that is shown once.
+- [x] The agent, as in section 7 of the architecture: one file, a user of its own, no open port, no orders. Installed with one line that the panel shows, with a token that is shown once.
 - [x] Every minute: load, CPU, memory, swap, space and inodes of each disk, traffic and errors of the network, temperature, uptime.
-- [ ] Power: mains or battery, and how long it lasts. A home server that runs on battery is a warning, before it is away.
-- [ ] Services: failed units, units that restart again and again, chosen units that must run, timers that did not run.
-- [ ] Known services are found by themselves and asked whether they do their work, not only whether they run. The owner confirms which ones matter:
+- [x] Power: mains or battery, and how long it lasts. A home server that runs on battery is a warning, before it is away. *Tried with files like those of the kernel and answers like those of a UPS; a real one waits for an installation.*
+- [x] Services: failed units, units that restart again and again, chosen units that must run, timers that did not run.
+- [x] Known services are found by themselves and asked whether they do their work, not only whether they run. The owner confirms which ones matter. *In a test machine PostgreSQL, WireGuard, OpenVPN, Redis, MariaDB, nginx, Postfix, Docker, fail2ban, SSH, cron, time and names were real. Caddy, Stalwart, Dovecot, Incus, CrowdSec and any replication wait for a server that has them.*
   - **PostgreSQL:** takes connections, how many are in use of how many, the longest running query, size of each database, replication delay, time since the last vacuum.
   - **WireGuard:** the interface is up, and each peer with its last handshake and traffic. A peer that should always be there and falls silent is an alarm; a laptop is not.
   - **OpenVPN:** each server and client instance is up, who is connected and since when, and days left of its certificates.
@@ -20,9 +20,9 @@
   - **SSH, cron, time synchronisation, DNS resolver:** run and answer; without them the others fail in strange ways.
   - **Any other unit** by its name: runs, restarts, memory. A service not in this list needs no new code for that.
   What needs a login gets a user that may only read the state (`pg_monitor` in PostgreSQL). Keys and passwords never leave the server.
-- [ ] Every hour: security updates and a needed restart, health of the disks (SMART), RAID, clock, end of support of the system.
-- [ ] Containers and virtual machines (Incus, Docker): which run, and what they use.
-- [ ] Age of the newest file in chosen backup folders.
+- [x] Every hour: security updates and a needed restart, health of the disks (SMART), RAID, clock, end of support of the system. *Real disks and a real RAID wait for an installation: a test machine has none.*
+- [x] Containers and virtual machines (Incus, Docker): which run, and what they use: memory and processor. *Incus waits for a server that has it.*
+- [x] Age of the newest file in chosen backup folders.
 - [x] At an alarm: the five programs that use most, by name only.
 - [x] Limits with defaults that look ahead: "full in 3 days", "short of memory for 10 minutes". Own limits per host.
 - [x] A host that falls silent: together with its sites one incident. Its reports from the outage arrive later and show whether it was off, restarted or only without a network.
@@ -30,9 +30,9 @@
 - [x] **Small on purpose:** the pages are ready-made. No query language, no dashboards to build, at most ten values per service, and each has a sensible limit from the start.
 
 **Done when**
-- [ ] A disk that is being filled is reported before it is full, and a stopped service within two minutes.
-- [ ] PostgreSQL that runs but takes no more connections, a WireGuard peer that fell silent and a stopped OpenVPN are each reported within five minutes.
-- [ ] A server is unplugged from the network for 15 minutes: one message, and afterwards no gap in its values.
+- [x] A disk that is being filled is reported before it is full, and a stopped service within two minutes.
+- [x] PostgreSQL that runs but takes no more connections, a WireGuard peer that fell silent and a stopped OpenVPN are each reported within five minutes.
+- [x] A server is unplugged from the network for 15 minutes: one message, and afterwards no gap in its values.
 - [ ] The agent stays below 30 MB and 0.5% of a CPU for a week.
 - [x] With the token of a host nothing can be read and nothing written for another host.
 
@@ -53,7 +53,17 @@ that were found there; choose those that matter. `curl … | sudo bash -s -- --r
 
 `python3 /usr/local/lib/kui-watcher-agent/agent.py show` prints what is sent.
 
+**Tried on 31 December 2026** in a test machine (Ubuntu 24.04, 2 slow emulated processors):
+- nginx stopped: told after 54 seconds. A disk that filled by 1% a minute: told at 77%. OpenVPN stopped: 91 seconds. A silent peer: 4.6 minutes.
+  PostgreSQL with all connections in use: within a minute.
+- About 16 minutes without a network: one incident, and the values of that time came afterwards.
+- A restart: no message about services, ports or rules that were only late.
+- The agent took 13 to 16 MB for itself; the kernel counts up to 70 MB with the files that it keeps for it. A week on a real server is still to come.
+- **Found by it:** on a very busy machine lists came too late, and everything in them counted as gone. Now it says that it does not know.
+
 **Notes**
+- A UPS is read through Network UPS Tools, if the server has it (`upsc`).
+- Caddy counts its answers only if its settings turn on `metrics`.
 - The curl line holds the token, so it stays in the history of that shell. Whoever has it can send wrong values for this one server, and nothing else.
 - Chosen by default, because each server has them: is it there, disks, memory, load, failed units, power, hardware, updates. Deleted ones do not come back
   by themselves, but are offered again.

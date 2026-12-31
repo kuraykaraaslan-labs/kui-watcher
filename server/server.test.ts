@@ -93,3 +93,15 @@ it('the watchman writes after three failures, once, and when it is back', async 
   expect(existsSync(path.join(folder, 'state/failing'))).toBe(false);
   expect(mails).toHaveLength(2);
 }, 20_000);
+
+it('every unit that opens the addresses of strangers may ask which addresses are its own', () => {
+  for (const name of ['etc/kui-watcher-fetcher', 'etc/kui-watcher-browser', 'outside/kui-watcher-place']) {
+    expect(readFileSync(path.join(here, `${name}.service`), 'utf8')).toMatch(/^RestrictAddressFamilies=.*AF_NETLINK/m);
+  }
+});
+
+it('the browser may use the keys of the processor for its memory, and is refused what it may not, not killed', () => {
+  const unit = readFileSync(path.join(here, 'etc/kui-watcher-browser.service'), 'utf8');
+  expect(unit).toMatch(/^SystemCallFilter=.*@pkey/m);
+  expect(unit).toMatch(/^SystemCallErrorNumber=EPERM$/m);
+});

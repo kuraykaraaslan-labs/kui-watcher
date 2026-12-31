@@ -44,7 +44,9 @@ RestrictNamespaces=user pid net
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 LockPersonality=yes
 SystemCallArchitectures=native
-SystemCallFilter=@system-service @sandbox chroot unshare
+# The browser protects its own memory with keys (@pkey). What is forbidden is refused; killing for it would end the whole browser.
+SystemCallFilter=@system-service @sandbox @pkey chroot unshare
+SystemCallErrorNumber=EPERM
 InaccessiblePaths=-/etc/kui-watcher -/var/backups/kui-watcher
 
 [Install]

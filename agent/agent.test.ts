@@ -183,3 +183,33 @@ it('a list that does not come in time is unread, and for ten minutes the last on
   expect(ask(call)).toEqual([{ a: [1] }, ['units: Slow', 'units: Slow'], { a: [1] }, {}, ['units: Slow', 'units: Slow']]);
   expect(ask("[agent.listing(['false']), agent.listing(['echo', 'x']), agent.listing(['there-is-no-such-program'])]")).toEqual([null, 'x\n', null]);
 });
+
+it('who is connected by OpenVPN and since when, in each format of its status file, without addresses', () => {
+  const one = 'OpenVPN CLIENT LIST\nUpdated,2026-12-31 14:30:00\nCommon Name,Real Address,Bytes Received,Bytes Sent,Connected Since\nanna,198.51.100.7:5000,1,2,2026-12-31 14:02:11\nROUTING TABLE\nVirtual Address,Common Name,Real Address,Last Ref\n10.8.0.2,anna,198.51.100.7:5000,2026-12-31 14:29:00\nEND';
+  const two = 'TITLE,OpenVPN\nHEADER,CLIENT_LIST,Common Name,Real Address,Virtual Address,Virtual IPv6 Address,Bytes Received,Bytes Sent,Connected Since,Connected Since (time_t),Username\nCLIENT_LIST,anna,198.51.100.7:5000,10.8.0.2,,1,2,2026-12-31 17:02:11,1798725731,UNDEF\nHEADER,ROUTING_TABLE,Virtual Address\nROUTING_TABLE,10.8.0.2,anna\nEND';
+  const lists = [one, two, two.replaceAll(',', '\t'), 'OpenVPN STATISTICS\nTUN/TAP read bytes,5'].map((text) => text.split('\n'));
+  const at = new Date(1798725731_000).toISOString();
+  expect(ask("[agent.connected(lines) for lines in given['lists']]", { lists })).toEqual([[['anna', '2026-12-31 14:02']], [['anna', `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`]], [['anna', `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`]], []]);
+});
+
+it('Caddy: a request that went through two handlers is one', () => {
+  const line = (handler: string, code: number, count: number) => `caddy_http_request_duration_seconds_count{code="${code}",handler="${handler}",method="GET",server="srv0"} ${count}`;
+  expect(ask("[agent.caddy_counts(given['text']), agent.caddy_counts('go_goroutines 5')]", { text: ['# HELP x', line('subroute', 200, 90), line('subroute', 502, 10), line('reverse_proxy', 200, 60), line('reverse_proxy', 502, 10)].join('\n') })).toEqual([{ requestCount: 100, errorCount: 10 }, {}]);
+});
+
+it('how long the battery lasts: only while it is used up, as the battery or the UPS says it', () => {
+  const power = (files: Record<string, string>) => ask(`[setattr(agent.glob, 'glob', lambda *_: ['/p/BAT0', '/p/AC']), setattr(agent, 'read', lambda path, default='': given['files'].get(path, default)), agent.power()][2]`, { files: { '/p/BAT0/type': 'Battery\n', '/p/AC/type': 'Mains', '/p/BAT0/capacity': '50', ...files } });
+  const away = { '/p/AC/online': '0', '/p/BAT0/status': 'Discharging', '/p/BAT0/energy_now': '30000000', '/p/BAT0/power_now': '-15000000' };
+  expect(power({ '/p/AC/online': '1', '/p/BAT0/status': 'Charging' })).toEqual({ battery: 50, onBattery: 0 });
+  expect(power(away)).toEqual({ battery: 50, onBattery: 1, batteryLeft: 7_200 });
+  expect(power({ ...away, '/p/BAT0/time_to_empty_now': '600' })).toMatchObject({ batteryLeft: 600 });
+  expect(power({ ...away, '/p/BAT0/power_now': '0' })).toEqual({ battery: 50, onBattery: 1, batteryLeft: null });
+  const ups = (list: string | null, text = '') => ask(`[setattr(agent, 'run', lambda command, *_: given['list'] if command[1] == '-l' else given['text']), agent.supply()][1]`, { list, text });
+  expect(ups(null)).toBeNull();
+  expect(ups('home\n', 'battery.charge: 88\nbattery.runtime: 1500\nups.status: OB DISCHRG\n')).toEqual({ battery: 88, onBattery: 1, batteryLeft: 1_500 });
+  expect(ups('home\n', 'battery.charge: 100\nbattery.runtime: 1500\nups.status: OL\n')).toEqual({ battery: 100, onBattery: 0 });
+});
+
+it('time of the processor of a container: hundredths of a second, so that its growth is percent', () => {
+  expect(ask("[agent.cpu_spent('usage_usec 2500000\\nuser_usec 1'), agent.cpu_spent('')]")).toEqual([250, null]);
+});

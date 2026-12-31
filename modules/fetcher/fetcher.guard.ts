@@ -36,5 +36,7 @@ export type Guard = (address: string, port: number) => boolean;
 /** `allowed` are exact "address:port" pairs from the settings file of the server, IPv6 in brackets. */
 export function createGuard(allowed: string[]): Guard {
   const exceptions = new Set(allowed);
+  // Asked once now: a unit that forbids the question ends here, and not at every site.
+  networkInterfaces();
   return (address, port) => exceptions.has(`${isIP(address) === 6 ? `[${address}]` : address}:${port}`) || (isPublicAddress(address) && !isOwnAddress(address));
 }

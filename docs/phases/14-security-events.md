@@ -12,7 +12,7 @@
 - [x] A weekly look back: what was new, and what is still open.
 
 **Done when**
-- [ ] A login from a new network, a new key and a new account are each reported within two minutes.
+- [x] A login from a new network, a new key and a new account are each reported within two minutes.
 - [ ] An ordinary week with updates sends fewer than three messages.
 - [x] Neither the database nor a mail holds a private key, a password or an argument of a program.
 
@@ -21,6 +21,8 @@ that silence is then the message.
 
 **How to use it:** the agent tells all of it by itself. On the page of the server look through what was found and press "It is right like this".
 More files or folders: `"files": ["/etc/my-app"]` in `/etc/kui-watcher-agent/config.json`. For the mail of a domain add a watch of the kind "Mail of a domain".
+
+**Tried in a test machine, 31 December 2026:** a new account, its new key and its first login were told together after 1 minute 41 seconds.
 
 **Notes**
 - Logins come from the log of systemd (`sshd`, `login`, `sudo`, `su`), the first time of the last seven days: these count as known. The same login within an

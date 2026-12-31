@@ -119,7 +119,7 @@ export async function judgeHost(text: string, report: HostReportInput, own: Limi
     case 'MEMORY': return withBusiest(verdictOf('LIMIT', bads, warnings), shares(busiest.memory, ' MB'));
     case 'LOAD': return withBusiest(verdictOf('LIMIT', bads, warnings), shares(busiest.cpu, '%'));
     // An empty battery is no matter while it is being filled.
-    case 'POWER': return report.values.onBattery ? verdictOf('LIMIT', bads, [...warnings, `Battery at ${shownValue(report.values.battery ?? 0, '%')}`]) : { verdict: FINE, isSure: true };
+    case 'POWER': return report.values.onBattery ? verdictOf('LIMIT', bads, [...warnings, `Battery at ${shownValue(report.values.battery ?? 0, '%')}${report.values.batteryLeft && bads.length === 0 ? `, for about ${inTime(report.values.batteryLeft)}` : ''}`]) : { verdict: FINE, isSure: true };
     case 'HARDWARE': return report.hardware === null ? { verdict: null, unknown: { reason: 'NO_REPORT', detail: 'The part of the agent that reads this does not run: look at kui-watcher-agent-root.timer.' }, isSure: true } : verdictOf('HOST', report.hardware, []);
     case 'UNITS': {
       if (Object.keys(report.units).length === 0 && isUnread(report, ['units'])) return LATE;

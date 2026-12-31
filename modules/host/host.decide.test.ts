@@ -47,6 +47,8 @@ it('services, units, power, hardware and updates', async () => {
   expect((await judge('UNITS', report({ units: { app: ['running', 9, 50] } })))[0]).toBe('OK');
   expect(await judge('POWER', report({ values: { battery: 90, onBattery: 1 } }))).toEqual(['SLOW', 'Runs on battery: 1; Battery at 90%']);
   expect((await judge('POWER', report({ values: { battery: 10, onBattery: 1 } })))[0]).toBe('FAILED');
+  expect(await judge('POWER', report({ values: { battery: 90, onBattery: 1, batteryLeft: 5_400 } }))).toEqual(['SLOW', 'Runs on battery: 1; Battery at 90%, for about 90 minutes']);
+  expect(await judge('POWER', report({ values: { battery: 60, onBattery: 1, batteryLeft: 300 } }))).toEqual(['FAILED', 'The battery lasts for: 5 minutes; Runs on battery: 1; Battery at 60%']);
   expect((await judge('POWER', report({ values: { battery: 10, onBattery: 0 } })))[0]).toBe('OK');
   expect(await judge('HARDWARE', report({ hardware: ['/dev/sda expects to fail soon'] }))).toEqual(['FAILED', '/dev/sda expects to fail soon']);
   expect(await judge('UPDATES', report({ values: { security: 0 }, restartSince: '2026-05-20T12:00:00Z', about: { hostname: 'a', os: 'Debian 11', osId: 'debian', osVersion: '11', kernel: '', machine: '', cpus: 1, memory: 1, addresses: [] } }))).toEqual(['SLOW', 'It has needed a restart for 12 days']);

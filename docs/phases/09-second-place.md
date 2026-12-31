@@ -25,4 +25,4 @@
 - A place that is silent for 10 minutes is told, once.
 - It writes a mail itself if the watcher does not answer, or not all of it works, for 3 minutes. It needs a mail server of its own for that; the
   panel shows whether it has one. Then the script of phase 4 is not needed on that machine.
-- **Not done yet:** it has not run on a server; its unit file comes with the installation of phase 4.
+- It is installed by `server/outside/place.sh`. Tried in a test machine: it answers for the panel, takes 40 MB and opens no port. Not yet on a real server.

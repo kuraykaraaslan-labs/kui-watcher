@@ -194,7 +194,35 @@ def power():
         return {}
     mains = [read(path + '/online').strip() for name, path in supplies.items() if kind[name] in ('Mains', 'USB')]
     is_discharging = any(read(path + '/status').strip() == 'Discharging' for path in batteries)
-    return {'battery': min(levels), 'onBattery': int(is_discharging and '1' not in mains)}
+    is_away = is_discharging and '1' not in mains
+    return dict({'battery': min(levels), 'onBattery': int(is_away)}, **({'batteryLeft': seconds_left(batteries)} if is_away else {}))
+
+
+def seconds_left(batteries):
+    """How long they last if it goes on like this: said by the battery, or what is in it by what is taken out."""
+    left = []
+    for path in batteries:
+        said = number(read(path + '/time_to_empty_now'))
+        for full, taken in (('energy_now', 'power_now'), ('charge_now', 'current_now')):
+            amount, speed = number(read(path + '/' + full)), number(read(path + '/' + taken))
+            if not said and amount and speed:
+                said = 3600 * amount / abs(speed)
+        left.append(said)
+    left = [one for one in left if one]
+    # They are emptied one after another.
+    return sum(left) if left else None
+
+
+def supply():
+    """The same of a UPS that Network UPS Tools looks after. It comes first, because all of the server hangs on it."""
+    found = []
+    for name in (run(['upsc', '-l']) or '').split():
+        one = dict(line.split(': ', 1) for line in (run(['upsc', name]) or '').splitlines() if ': ' in line)
+        level = number(one.get('battery.charge'))
+        if level is not None:
+            is_away = 'OB' in one.get('ups.status', '').split()
+            found.append(dict({'battery': level, 'onBattery': int(is_away)}, **({'batteryLeft': number(one.get('battery.runtime'))} if is_away else {})))
+    return min(found, key=lambda one: (-one['onBattery'], one['battery'])) if found else None
 
 
 def busiest():
@@ -370,7 +398,7 @@ def redis(ports, services, config):
     most = number(one.get('maxmemory'))
     return [item('redis', name, None if one.get('loading') != '1' else 'It is still loading', {
         'memory': number(one.get('used_memory')), 'memoryPercent': 100 * number(one.get('used_memory')) / most if most else None, 'evicted': number(one.get('evicted_keys')),
-        'clients': number(one.get('connected_clients')), 'unsaved': number(one.get('rdb_changes_since_last_save')), 'saveFailed': int(one.get('rdb_last_bgsave_status') == 'err')})]
+        'clients': number(one.get('connected_clients')), 'unsaved': number(one.get('rdb_changes_since_last_save')), 'saved': max(0, time.time() - number(one['rdb_last_save_time'])) if number(one.get('rdb_last_save_time')) else None, 'saveFailed': int(one.get('rdb_last_bgsave_status') == 'err')})]
 
 
 def mysql(services, config):
@@ -443,14 +471,31 @@ def simple(ports, services, config, cache):
                 problem = 'It does not answer: {}'.format(error)
         found.append(item('nginx', 'nginx', problem, values))
     if unit('caddy'):
-        problem = None if services['caddy'][0] == 'running' else 'It does not run'
+        problem, values = None if services['caddy'][0] == 'running' else 'It does not run', {}
         if not problem and 2019 in ports:
             try:
                 problem = None if ask_web(2019, '/config/')[0] < 500 else 'Its administration answers with an error'
+                code, text = ask_web(2019, '/metrics')
+                values = caddy_counts(text) if code == 200 else {}
             except (OSError, http.client.HTTPException) as error:
                 problem = 'It does not answer: {}'.format(error)
-        found.append(item('caddy', 'caddy', problem))
+        found.append(item('caddy', 'caddy', problem, values))
     return found
+
+
+def caddy_counts(text):
+    """How many requests it answered so far, and how many of them with an error of its own. Only if its settings turn on `metrics`."""
+    # Each request is counted by every handler that it went through, so the busiest one of a server stands for all.
+    handlers = collections.defaultdict(lambda: [0, 0])
+    for labels, count in re.findall(r'^caddy_http_request_duration_seconds_count\{([^}]*)\} (\S+)', text, re.M):
+        one = dict(re.findall(r'(\w+)="([^"]*)"', labels))
+        both = handlers[one.get('server'), one.get('handler')]
+        both[0] += float(count)
+        both[1] += float(count) if one.get('code', '').startswith('5') else 0
+    servers = {}
+    for (server, _), both in handlers.items():
+        servers[server] = max(servers.get(server, [0, 0]), both)
+    return {'requestCount': sum(both[0] for both in servers.values()), 'errorCount': sum(both[1] for both in servers.values())} if servers else {}
 
 
 def resolver(host):
@@ -534,6 +579,26 @@ def wireguard(now):
     return found + [item('wireguard', name, 'The interface is not there') for name in sorted(wanted - set(up))]
 
 
+def connected(lines):
+    """Who is there and since when, from the status file of OpenVPN in each of its three formats. No address is taken."""
+    found, is_list, names = [], False, []
+    for line in lines:
+        parts = re.split(r'[,\t]', line)
+        if parts[0] == 'HEADER' and parts[1:2] == ['CLIENT_LIST']:
+            names = parts[2:]
+        elif parts[0] == 'CLIENT_LIST':
+            one = dict(zip(names, parts[1:]))
+            since = number(one.get('Connected Since (time_t)'))
+            found.append((parts[1], datetime.fromtimestamp(since, timezone.utc).strftime('%Y-%m-%d %H:%M UTC') if since else ''))
+        elif line.startswith('Common Name,Real Address'):
+            is_list = True
+        elif line.startswith('ROUTING TABLE'):
+            is_list = False
+        elif is_list and len(parts) >= 5:
+            found.append((parts[0], parts[4][:16]))
+    return found
+
+
 def openvpn(now):
     found = []
     for name, (state, _, _) in units().items():
@@ -553,8 +618,8 @@ def openvpn(now):
         status = re.search(r'^\s*status\s+"?([^\s"]+)', text, re.M)
         if status:
             lines = read(os.path.join('/run/openvpn-server' if match[1] == 'server' else folder, status[1])).splitlines()
-            clients = [line.split(',')[1] for line in lines if line.startswith('CLIENT_LIST,')]
-            values['clients'], info['connected'] = len(clients), ', '.join(clients[:20])
+            clients = connected(lines)
+            values['clients'], info['connected'] = len(clients), ', '.join('{} since {}'.format(*client) if client[1] else client[0] for client in clients[:20])
         found.append(item('openvpn', name[8:].lstrip('-@') if match[1] else match[2], None if state == 'running' else 'It does not run', values, info))
     return found
 
@@ -568,6 +633,12 @@ class Unix(http.client.HTTPConnection):
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
         self.sock.connect(self.path)
+
+
+def cpu_spent(text):
+    """All the time of a processor that it used so far, in hundredths of a second: what is added in a second is then percent of one processor."""
+    used = re.search(r'^usage_usec (\d+)', text, re.M)
+    return int(used[1]) / 10_000 if used else None
 
 
 def docker():
@@ -585,8 +656,8 @@ def docker():
     for one in containers[:200]:
         state, status = one['State'], one.get('Status', '')
         problem = 'It starts again and again' if state == 'restarting' else 'It says that it is not well' if '(unhealthy)' in status else None if state == 'running' else 'It does not run ({})'.format(state)
-        used = next((number(read(path)) for path in ('/sys/fs/cgroup/system.slice/docker-{}.scope/memory.current'.format(one['Id']), '/sys/fs/cgroup/docker/{}/memory.current'.format(one['Id'])) if os.path.exists(path)), None)
-        found.append(item('container', 'docker ' + (one.get('Names') or ['/?'])[0].lstrip('/'), problem, {'memory': used}))
+        used, spent = next((((number(read(path + '/memory.current'))), cpu_spent(read(path + '/cpu.stat'))) for path in ('/sys/fs/cgroup/system.slice/docker-{}.scope'.format(one['Id']), '/sys/fs/cgroup/docker/{}'.format(one['Id'])) if os.path.exists(path + '/memory.current')), (None, None))
+        found.append(item('container', 'docker ' + (one.get('Names') or ['/?'])[0].lstrip('/'), problem, {'memory': used, 'cpu': spent}))
     return found
 
 
@@ -598,7 +669,8 @@ def incus():
     for one in json.loads(out)[:200]:
         state = one.get('state') or {}
         memory_used = (state.get('memory') or {}).get('usage')
-        found.append(item('container', 'incus ' + one['name'], None if one.get('status') == 'Running' else 'It does not run ({})'.format(one.get('status', '?').lower()), {'memory': memory_used}, {'type': one.get('type', '')}))
+        spent = (state.get('cpu') or {}).get('usage')
+        found.append(item('container', 'incus ' + one['name'], None if one.get('status') == 'Running' else 'It does not run ({})'.format(one.get('status', '?').lower()), {'memory': memory_used, 'cpu': spent / 10_000_000 if spent else None}, {'type': one.get('type', '')}))
     return found
 
 
@@ -1290,7 +1362,7 @@ class Collector:
             values['cpu'] = 100 * (1 - (self.before[1][1] - idle) / spent)
         values['in'], values['out'], values['cardErrors'] = (max(0, new - old) / seconds for new, old in zip(self.before[2], card))
         values['load'] = os.getloadavg()[0]
-        for more in (disks(), temperature(), power()):
+        for more in (disks(), temperature(), supply() or power()):
             values.update(more)
         services, ports = self.last('units', units, {}, now), listening()
         items = []
@@ -1312,7 +1384,11 @@ class Collector:
                 count = one['values'].pop('requestCount', None)
                 if count is not None and 'answers' not in one['values']:
                     one['values']['answers'] = self.rate('nginx', count, now)
-            for key in ('evicted', 'slow', 'received', 'sent', 'refused'):
+            if one['kind'] == 'caddy':
+                every, wrong = (self.rate(('caddy', key), one['values'].pop(key, None), now) for key in ('requestCount', 'errorCount'))
+                if every is not None:
+                    one['values'].update(answers=every, errors=100 * (wrong or 0) / every if every else 0)
+            for key in ('evicted', 'slow', 'received', 'sent', 'refused', 'cpu'):
                 if key in one['values']:
                     one['values'][key] = self.rate((one['kind'], one['name'], key), one['values'][key], now)
             one['values'] = {key: round(value, 3) for key, value in one['values'].items() if value is not None}

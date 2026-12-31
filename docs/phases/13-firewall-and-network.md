@@ -14,7 +14,7 @@
 
 **Done when**
 - [ ] A port opened for a test is reported within an hour from outside and within two minutes from inside.
-- [ ] A deleted rule and a stopped firewall are reported.
+- [x] A deleted rule and a stopped firewall are reported.
 - [x] A restart of the server, which loads the same rules in another order, is not reported.
 - [x] Counters in the rules never count as a change.
 
@@ -23,6 +23,10 @@ It only watches. Changing rules from here is left out on purpose: see D7.
 **How to use it:** the agent (phase 12) reports who listens, the rules and the peers by itself. On the page of the server, look through what was
 found and press "It is right like this". Under "Look from outside" choose the addresses to be tried. Under Settings, Providers enter a token that
 may only read. If something differs later: "That was me", with a note.
+
+**Tried in a test machine, 31 December 2026:** a new port was told after 66 and 87 seconds from inside. A firewall that was switched off was told after 1 minute 52 seconds.
+A deleted rule was told after 4 minutes, because what is gone gets two minutes to come back. From outside the usual ports are tried every hour; that ran only against
+targets of the tests, so the first line stays open until a server is watched from another one.
 
 **Notes**
 - The first state that is found is what later ones are compared with, so nothing is missed before the owner has looked. Until then the page says "Not looked at yet".
