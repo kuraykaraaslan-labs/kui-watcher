@@ -2,6 +2,7 @@
   "name": "kui-watcher",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Knows from outside how websites and servers are, and what is new on them",
   "engines": {
     "node": ">=22"

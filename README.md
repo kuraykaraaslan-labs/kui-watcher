@@ -29,3 +29,7 @@ npm run dev:worker
 | `npm test` | Unit tests |
 | `TEST_DATABASE_URL=postgresql://.../watcher_test npm run test:integration` | Tests with real processes. They empty this database |
 | `npm run typecheck`, `npm run lint`, `npm run build` | |
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).

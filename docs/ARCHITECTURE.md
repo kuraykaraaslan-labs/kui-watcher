@@ -199,6 +199,6 @@ values in it, 1,440 a day.
 | Q1 | Where it runs | Phase 4 | A small server outside the network that is watched |
 | Q2 | Name of the panel | Phase 4 | Decided, 31 December 2026: `watcher.` in front of the owner's domain; mails come from `watcher@` it |
 | Q3 | The way to tell that does not need the own mail server | Phase 3 | Telegram or ntfy on the phone |
-| Q4 | Licence. The repository is public, and without one nobody else may use the code | Phase 1 | Apache 2.0 like kui-react, or make the repository private. Parts taken over from private repositories become public with it |
+| Q4 | Licence | Phase 1 | Decided, 31 December 2026: Apache 2.0, like kui-react |
 | Q5 | Which pages of others come first | Phase 0 | Five to ten real ones, to measure the noise with |
 | Q6 | Which servers get an agent, and which cloud firewalls are read through the provider's API | Phases 12 and 13 | All own servers; a token of the provider that may only read |
