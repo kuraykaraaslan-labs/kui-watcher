@@ -19,13 +19,13 @@ import FactMessages from './fact.messages';
 import { FactMemorySchema, type BeatEvent, type FactKind, type FactSettings } from './fact.types';
 
 /** Fields of other kinds are emptied, so that nothing old takes effect later. */
-function settingsOf({ watchKind, host, port, greeting, recordType, expected, isExact, graceSeconds }: TryFactInput): FactSettings {
+function settingsOf({ watchKind, host, port, greeting, recordType, expected, selectors, isExact, graceSeconds }: TryFactInput): FactSettings {
   const isDns = watchKind === 'DNS';
-  return { host: watchKind === 'HEARTBEAT' ? '' : tidyHost(host)!, port, greeting: watchKind === 'TCP' ? greeting : '', recordType, expected: isDns ? expected : [], isExact: isDns && isExact, graceSeconds };
+  return { host: watchKind === 'HEARTBEAT' ? '' : tidyHost(host)!, port, greeting: watchKind === 'TCP' ? greeting : '', recordType, expected: isDns || watchKind === 'MAIL' ? expected : [], selectors: watchKind === 'MAIL' ? selectors : [], isExact: isDns && isExact, graceSeconds };
 }
 /** What stands where other watches have their address. */
 const shownAs = (kind: FactKind, { host, port, recordType }: FactSettings): string =>
-  kind === 'HEARTBEAT' ? 'A job that calls by itself' : kind === 'DNS' ? `${recordType} ${host}` : kind === 'DOMAIN' ? host : `${host.includes(':') ? `[${host}]` : host}:${port}`;
+  kind === 'HEARTBEAT' ? 'A job that calls by itself' : kind === 'DNS' ? `${recordType} ${host}` : kind === 'DOMAIN' ? host : kind === 'MAIL' ? `Mail of ${host}` : `${host.includes(':') ? `[${host}]` : host}:${port}`;
 const contextOf = (watchId: string): string => `watch:${watchId}:beat`;
 
 export default class FactService {

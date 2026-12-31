@@ -29,7 +29,7 @@ function formOf(watch: Watch, withSecrets: boolean): Record<string, unknown> {
   const common: Common = schedule ? { name, rhythm: 'TIMES', schedule, timeZone: timeZone! } : { name, rhythm: 'INTERVAL', intervalSeconds: intervalSeconds! };
   if (page) return { ...common, url, ...page } satisfies PageWatchForm;
   if (source) return { ...common, url, watchKind: watchKind as SourceKind, ...source } satisfies SourceWatchForm;
-  if (fact) return { ...common, watchKind: watchKind as FactKind, ...fact } satisfies FactWatchForm;
+  if (fact) return { ...common, watchKind: watchKind as FactKind, ...fact, selectors: (fact.selectors ?? []).join(' ') } satisfies FactWatchForm;
   const headers = withSecrets ? Object.entries(openHeaders(watch)).map(([header, value]) => ({ name: header, value })) : headerNames.map((header) => ({ name: header, value: null }));
   return { ...common, url, ...settings, headers } satisfies WatchSettingsForm;
 }

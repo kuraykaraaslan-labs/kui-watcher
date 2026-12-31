@@ -32,8 +32,9 @@ function deploymentLine({ deployment, openedAt, timeZone }: About): string {
   return `${deploymentName(deployment)}, ${when}.`;
 }
 
+const TROUBLES = new Set<CheckReason>(['HOST', 'SERVICE', 'LIMIT', 'NOT_AGREED', 'MAIL']);
 /** Something of a server is not well, but the server is there. */
-const isTrouble = (watches: Failed[]): boolean => watches.every(({ reason }) => reason === 'HOST' || reason === 'SERVICE' || reason === 'LIMIT');
+const isTrouble = (watches: Failed[]): boolean => watches.every(({ reason }) => reason !== null && TROUBLES.has(reason));
 function subjectOf(watches: Failed[], what: string): string {
   const sites = [...new Set(watches.map(({ siteName }) => oneLine(siteName)))];
   return sites.length === 1 ? `${sites[0]} ${what.replace('#', 'is')}` : `${sites.length} sites ${what.replace('#', 'are')}: ${sites.slice(0, 3).join(', ')}${sites.length > 3 ? ` and ${sites.length - 3} more` : ''}`;

@@ -70,6 +70,7 @@ async function everyKind() {
   await FactService.add(FactWatchDTO.parse({ watchKind: 'DNS', name: 'Mail', host: 'a.example', recordType: 'MX', expected: '10 mx.a.example', isExact: true }), userId);
   await FactService.add(FactWatchDTO.parse({ watchKind: 'CERTIFICATE', name: 'Certificate', host: 'a.example', intervalSeconds: 21_600 }), userId);
   await FactService.add(FactWatchDTO.parse({ watchKind: 'DOMAIN', name: 'Name', host: 'a.example', intervalSeconds: 86_400 }), userId);
+  await FactService.add(FactWatchDTO.parse({ watchKind: 'MAIL', name: 'Trust', host: 'a.example', selectors: 'one two', expected: '192.0.2.7', intervalSeconds: 21_600 }), userId);
   const page = await PageService.add(PageWatchDTO.parse({ name: 'News', siteName: 'Others', url: 'https://b.example/', parts: 'main', leaveOut: '.ad', ignore: '\\d+ views', rule: 'CONTAINS', ruleText: 'tea', tell: 'DAILY', respectRobots: false, intervalSeconds: 3_600, browser: { waitFor: '#x', clickAway: '', region: 'main', tolerance: 5 } }), userId);
   await SourceService.add(SourceWatchDTO.parse({ watchKind: 'FEED', name: 'Feed', url: 'https://b.example/feed', only: 'tea\ncoffee', without: 'milk' }), userId);
   await SourceService.add(SourceWatchDTO.parse({ watchKind: 'SITEMAP', name: 'Map', url: 'https://b.example/sitemap.xml' }), userId);

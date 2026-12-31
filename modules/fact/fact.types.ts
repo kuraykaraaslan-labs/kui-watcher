@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { RecordTypeEnum } from '@/modules/fetcher/fetcher.types';
 
-/** Facts about our own things: a certificate, a registered name, a record, a port, and a job that calls by itself. */
-export const FactKindEnum = z.enum(['CERTIFICATE', 'DOMAIN', 'DNS', 'TCP', 'HEARTBEAT']);
+/** Facts about our own things: a certificate, a registered name, a record, a port, the mail of a domain, and a job that calls by itself. */
+export const FactKindEnum = z.enum(['CERTIFICATE', 'DOMAIN', 'DNS', 'TCP', 'MAIL', 'HEARTBEAT']);
 export type FactKind = z.infer<typeof FactKindEnum>;
-export const FACT_NAMES: Record<FactKind, string> = { CERTIFICATE: 'Certificate', DOMAIN: 'Registered name', DNS: 'DNS record', TCP: 'Port', HEARTBEAT: 'Job' };
+export const FACT_NAMES: Record<FactKind, string> = { CERTIFICATE: 'Certificate', DOMAIN: 'Registered name', DNS: 'DNS record', TCP: 'Port', MAIL: 'Mail of a domain', HEARTBEAT: 'Job' };
 
 /** One shape for all of them; what a kind does not need is empty. */
 export const FactSettingsSchema = z.object({
@@ -13,8 +13,10 @@ export const FactSettingsSchema = z.object({
   /** For TCP: what the server says first must begin with this. */
   greeting: z.string(),
   recordType: RecordTypeEnum,
-  /** For DNS. Empty: every change is told. */
+  /** For DNS. Empty: every change is told. For MAIL: the addresses that send. Empty: those of its mail servers. */
   expected: z.array(z.string()),
+  /** For MAIL: the names of its DKIM keys. */
+  selectors: z.array(z.string()).default([]),
   /** Nothing but the expected may be there. */
   isExact: z.boolean(),
   /** For HEARTBEAT: so much later than planned, or so long after its start, a job may report. */

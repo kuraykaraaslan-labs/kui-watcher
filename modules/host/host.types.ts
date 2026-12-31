@@ -15,6 +15,9 @@ export const HostAboutSchema = z.object({
   hostname: words(100), os: words(100), osId: words(30), osVersion: words(30), kernel: words(100), machine: words(30), cpus: z.number(), memory: z.number(), addresses: z.array(words(60)).max(20),
 });
 export type HostAbout = z.output<typeof HostAboutSchema>;
+/** Somebody came in, or used the rights of root. `id`: the same within an hour has the same one. */
+export const LoginEventSchema = z.object({ id: words(64), at: time, kind: z.enum(['LOGIN', 'ROOT']), account: words(100), how: words(100), key: words(100), network: words(100) });
+export type LoginEvent = z.output<typeof LoginEventSchema>;
 /** From the time without a connection only the first three are there. */
 export const HostReportSchema = z.object({
   at: time,
@@ -27,6 +30,11 @@ export const HostReportSchema = z.object({
   hardware: z.array(words(300)).max(50).nullable().default(null),
   restartSince: time.nullable().default(null),
   busiest: z.object({ memory: z.array(z.tuple([words(100), z.number()])).max(5), cpu: z.array(z.tuple([words(100), z.number()])).max(5) }).default({ memory: [], cpu: [] }),
+  /** Programs that others reach: with a hole that has a repair, and those that still run what was replaced on the disk. */
+  holes: z.array(words(200)).max(20).default([]),
+  old: z.array(words(200)).max(20).default([]),
+  /** Null: the log cannot be read. */
+  events: z.array(LoginEventSchema).max(200).nullable().default(null),
   about: HostAboutSchema.optional(),
   hasRoot: z.boolean().default(false),
   unread: z.array(words(200)).max(20).default([]),

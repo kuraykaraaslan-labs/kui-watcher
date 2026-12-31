@@ -19,7 +19,7 @@ only when every line under "Done when" has been checked for real.
 | 11 | [Connections](11-connections.md) | kui-deployer, webhooks and an API | 4 | Built, 31 December 2026; kui-deployer itself does not answer yet |
 | 12 | [Server health](12-server-health.md) | A small agent tells how each server and its services are | 4 | Being tried on real services |
 | 13 | [Firewall and network](13-firewall-and-network.md) | Open is what should be open, and nothing else | 5, 12 | Built, 31 December 2026; not yet tried on a real server or with a provider |
-| 14 | [Security events](14-security-events.md) | Logins, keys and important files are watched | 12, 13 | Planned |
+| 14 | [Security events](14-security-events.md) | Logins, keys and important files are watched | 12, 13 | Built, 31 December 2026; a real week is still to come |
 | 15 | [Control room](15-control-room.md) | What runs where, and what changed before it failed | 11, 12 | Planned |
 
 **Order:** 1 to 4 make the first useful version (uptime). Then two ways lead on, and either can go first: 5 and 6 (changes on

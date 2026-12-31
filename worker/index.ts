@@ -7,9 +7,11 @@ import { DeliveryKeeper } from '@/modules/channel/delivery.keeper';
 import CheckService from '@/modules/check/check.service';
 import DeployerService from '@/modules/deployer/deployer.service';
 import { tellMonth } from '@/modules/history/history.monthly';
+import EventService from '@/modules/event/event.service';
 import HistoryService from '@/modules/history/history.service';
 import CloudService from '@/modules/cloud/cloud.service';
 import { lookFromOutside } from '@/modules/host/host.outside';
+import { tellWeek } from '@/modules/host/host.weekly';
 import HostService from '@/modules/host/host.service';
 import IncidentService from '@/modules/incident/incident.service';
 import { tellCollected, tidyChanges } from '@/modules/page/page.keeper';
@@ -62,8 +64,8 @@ async function main(): Promise<void> {
     repeat('The other places', PLACES_EVERY_MS, () => PlaceService.round(new Date(), Date.now() - startedAt > SETTLED_MS), shutdown.signal),
     repeat('The open ports', OUTSIDE_EVERY_MS, () => lookFromOutside(new Date(), shutdown.signal), shutdown.signal),
     repeat('The providers', COLLECT_EVERY_MS, () => CloudService.round(), shutdown.signal),
-    repeat('The collected messages', COLLECT_EVERY_MS, async () => { await tellCollected(); await tellMonth(); }, shutdown.signal),
-    repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); await tidyChanges(); await PlaceService.tidy(); await HistoryService.summarize(); await HostService.summarize(); }, shutdown.signal),
+    repeat('The collected messages', COLLECT_EVERY_MS, async () => { await tellCollected(); await tellMonth(); await tellWeek(); }, shutdown.signal),
+    repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); await tidyChanges(); await PlaceService.tidy(); await HistoryService.summarize(); await HostService.summarize(); await EventService.tidy(); }, shutdown.signal),
   ]);
   logger.info('Worker started');
 

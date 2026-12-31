@@ -8,6 +8,7 @@ import { axiosInstance, errorMessage } from '@/libs/axios';
 import { useApi } from '@/libs/axios/use-api';
 import { LoadState } from '@/modules/common/ui/LoadState';
 import { Time } from '@/modules/common/ui/Time';
+import { EventCard } from '@/modules/event/ui/EventCard';
 import { stateRank, WatchStateBadge } from '@/modules/watch/ui/WatchStateBadge';
 import { shownValue, unitTopic } from '../host.topics';
 import type { HostDetails } from '../host.types';
@@ -84,6 +85,7 @@ export function HostDetail({ hostId }: { hostId: string }) {
         </Card>
       )}
       {host.seenAt && <StateCards hostId={hostId} />}
+      {host.seenAt && <EventCard hostId={hostId} />}
       {host.seenAt && <OutsideCard key={host.outside.chosen.join()} hostId={hostId} outside={host.outside} onDone={reload} />}
       {hints.length > 0 && (
         <Card title="To see more">

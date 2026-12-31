@@ -114,3 +114,66 @@ it('what was refused: ports as counts, and no address of a sender', () => {
   expect(told.ports).toBe('TCP 23 (2), TCP 445 (1)');
   expect(JSON.stringify(told)).not.toContain('198.51');
 });
+
+it('logins: account, key and network, and never an address in full or a command', () => {
+  const lines: [string, string, string][] = [
+    ['sshd', 'Accepted publickey for root from 203.0.113.77 port 50022 ssh2: ED25519 SHA256:n3m0rQx/abc+DEF', '0'],
+    ['sshd-session', 'Accepted password for anna from 2001:db8:1:2::7 port 50022 ssh2', '0'],
+    ['sshd-session', 'Accepted publickey for ci from 203.0.113.9 port 1 ssh2: RSA-CERT SHA256:one ID x (serial 0) CA ED25519 SHA256:two', '0'],
+    // Everybody can write into the log that he is sshd, but not as root.
+    ['sshd', 'Accepted password for root from 198.51.100.1 port 1 ssh2', '1000'],
+    ['sshd', 'Failed password for root from 198.51.100.1 port 1 ssh2', '0'],
+    ['sudo', '   anna : TTY=pts/0 ; PWD=/home/anna ; USER=root ; COMMAND=/usr/bin/mysql -psecret', '1000'],
+    ['sudo', '   anna : TTY=pts/0 ; PWD=/ ; USER=postgres ; COMMAND=/usr/bin/psql', '1000'],
+    ['sudo', '   eve : user NOT in sudoers ; TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/bin/sh', '1001'],
+    ['sudo', '   root : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/bin/sh', '0'],
+    ['su', '(to root) bob on pts/1', '0'],
+    ['login', 'ROOT LOGIN  ON tty1', '0'],
+  ];
+  expect(ask("[agent.login_of(*one) or None for one in given['lines']]", { lines })).toEqual([
+    ['LOGIN', 'root', 'key', 'SHA256:n3m0rQx/abc+DEF', '203.0.113.0/24'], ['LOGIN', 'anna', 'password', '', '2001:db8:1::/48'], ['LOGIN', 'ci', 'key', 'SHA256:one', '203.0.113.0/24'], null, null,
+    ['ROOT', 'anna', 'sudo', '', ''], null, null, null, ['ROOT', 'bob', 'su', '', ''], ['LOGIN', 'root', 'password', '', 'its own screen'],
+  ]);
+  expect(ask("[bool(agent.REFUSED.match(one[1])) for one in given['lines']]", { lines })).toEqual([false, false, false, false, true, false, false, true, false, false, false]);
+});
+
+it('logins of one hour are one, and the next look goes on where the last one ended', () => {
+  const at = Date.UTC(2026, 11, 30, 10, 5) * 1000;
+  const line = (minutes: number, message: string, identifier = 'sshd') => JSON.stringify({ __CURSOR: `c${minutes}`, __REALTIME_TIMESTAMP: String(at + minutes * 60e6), SYSLOG_IDENTIFIER: identifier, _UID: '0', MESSAGE: message });
+  const accepted = 'Accepted password for root from 203.0.113.77 port 1 ssh2';
+  const script = `[setattr(agent, 'run', lambda command, *more: [asked.append(command), given['texts'][len(asked) - 1]][1]), [agent.logins(kept, given['now']) for _ in given['texts']], [one[one.index('--after-cursor') + 1] if '--after-cursor' in one else None for one in asked]][1:]`;
+  const call = `(lambda asked, kept: ${script})([], {})`;
+  const [seen, cursors] = ask(call, { now: at / 1e6 + 7_200, texts: [[line(0, accepted), line(5, accepted), line(90, 'Failed password for x from 198.51.100.1 port 1 ssh2'), '{broken'].join('\n'), line(100, accepted), null] }) as [[{ at: string }[] | null, number][], (string | null)[]];
+  expect(cursors).toEqual([null, 'c90', 'c100']);
+  expect(seen.map(([events, refused]) => [events?.map((one) => one.at) ?? null, refused])).toEqual([[['2026-12-30T10:05:00Z'], 1], [['2026-12-30T10:05:00Z', '2026-12-30T11:45:00Z'], 1], [null, 0]]);
+});
+
+it('of commands and rules only the program, and a mark that shows another one', () => {
+  const told = ask(`[agent.program_in(one) for one in given['commands']]`, { commands: ['/usr/bin/backup', 'PASSWORD=secret /usr/bin/dump -psecret', 'cd / && run-parts --report /etc/cron.hourly', 'PASSWORD=other /usr/bin/dump -psecret'] }) as string[];
+  expect(told[0]).toBe('/usr/bin/backup');
+  expect(told[1]).toMatch(/^\/usr\/bin\/dump \([0-9a-f]{6}\)$/);
+  expect(told[1]).not.toBe(told[3]);
+  const files = {
+    '/etc/sudoers': '# a comment\nDefaults\tenv_reset\nroot ALL=(ALL:ALL) ALL\n%sudo   ALL=(ALL:ALL) ALL\ndeploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart web, \\\n /usr/bin/tool --password=secret\n@include /etc/more\n', '/etc/more': 'eve ALL=(ALL) NOPASSWD: ALL\n',
+    '/etc/passwd': 'root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1::/usr/sbin:/usr/sbin/nologin\nanna:x:1000:1000:Anna,,,:/home/anna:/bin/bash\neve:x:0:100::/:/usr/sbin/nologin\nweb:x:33:33::/var/www:/usr/sbin/nologin\n', '/etc/group': 'root:x:0:\nsudo:x:27:anna\ndocker:x:99:anna,web\n', '/etc/shadow': 'root:*:19000:0:99999:7:::\nanna:$y$j9T$secret:20000:0:99999:7:::\n',
+  };
+  const read = `setattr(agent, 'read', lambda path, default='': given['files'].get(path, default))`;
+  const [, rules, who] = ask(`[${read}, agent.sudo_rules(), agent.accounts()]`, { files }) as [null, Record<string, string>, Record<string, string>];
+  expect(Object.keys(rules).map((rule) => rule.replace(/\([0-9a-f]{6}\)/g, '(mark)'))).toEqual(['Defaults env_reset', 'root ALL=(ALL:ALL) ALL', '%sudo ALL=(ALL:ALL) ALL', 'deploy ALL=(root) NOPASSWD: /usr/bin/systemctl (mark), /usr/bin/tool (mark)', 'eve ALL=(ALL) NOPASSWD: ALL']);
+  expect(who).toEqual({ root: 'is root, may sign in, in root, no password', anna: 'may sign in, in docker, sudo, password of 2024-10-04', eve: 'is root, has no shell, no password', web: 'has no shell, in docker, no password' });
+  expect(JSON.stringify([told, rules, who])).not.toMatch(/secret|\$y\$/);
+});
+
+it('keys by their fingerprint, with the names of their limits', () => {
+  const key = 'AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f';
+  const text = `# ssh-ed25519 ${key} old\nssh-ed25519 ${key} anna@home\nrestrict,command="/bin/x --token secret",from="10.0.0.0/8" ssh-ed25519 ${key} ci\n`;
+  const [, , found] = ask(`[setattr(agent, 'run', lambda *_: None), setattr(agent, 'read', lambda path, default='': given['text'] if path == '/root/.ssh/authorized_keys' else default), agent.keys()]`, { text }) as [null, null, Record<string, string>];
+  expect(Object.entries(found).map(([name, value]) => [name.replace(/SHA256:[\w+/]{43}/, 'PRINT'), value])).toEqual([['PRINT of root', 'ssh-ed25519 and ssh-ed25519, limited by command, from, restrict']]);
+});
+
+it('jobs, units and files of this very machine can be read, and what a package brought says so', () => {
+  const [jobs, files] = ask(`[agent.jobs_and_starts(agent.Cache(), 1)[0], agent.important({'files': ['/etc/passwd']}, agent.Cache(), 1)]`) as [Record<string, string> | null, Record<string, string>];
+  expect(jobs === null || typeof jobs === 'object').toBe(true);
+  expect(files['/etc/passwd']).toMatch(/^[0-9a-f]{12}, root 644$/);
+  expect(files['/etc/profile'] ?? 'as in its package').toMatch(/^(as in its package|[0-9a-f]{12})/);
+});

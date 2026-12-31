@@ -3,7 +3,7 @@
 kui-watcher-agent: tells a kui-watcher every minute how this server is.
 
 It reports and takes no orders: the answer of the watcher is thrown away. No port is opened. What leaves is what
-`agent.py show` prints, and nothing else: no contents of files, no arguments of programs, no keys.
+`agent.py show` prints, and nothing else: no contents of files, no arguments of programs, no passwords, no keys but their fingerprints.
 
   run    the service, as a user of its own
   root   once: what only root may read, written to a file for `run`. Started by a timer, without a network
@@ -11,6 +11,7 @@ It reports and takes no orders: the answer of the watcher is thrown away. No por
 
 One file for the Python that Debian and Ubuntu bring along (3.9 or later), without other packages.
 """
+import base64
 import collections
 import ctypes
 import glob
@@ -19,6 +20,7 @@ import http.client
 import ipaddress
 import json
 import os
+import pwd
 import re
 import signal
 import socket
@@ -40,6 +42,7 @@ MOST_AT_ONCE = 60
 MOST_VALUES = 1000
 MOST_ITEMS = 500
 MOST_LINES = 3000
+MOST_EVENTS = 200
 # A change of what was agreed is read again after so long, so that a program that is just starting again is no news.
 SETTLE = float(os.environ.get('KUI_AGENT_SETTLE', 15))
 TIMEOUT = 15
@@ -472,12 +475,13 @@ def backups(config, now):
 
 
 def updates():
-    """Counts only. None: this system has no apt."""
+    """How many wait, and the names of those that repair a hole. Nothing: this system has no apt."""
     out = run(['apt-get', '-s', '-o', 'Debug::NoLocking=true', '-o', 'APT::Get::Show-User-Simulation-Note=false', 'dist-upgrade'], 60)
     if out is None:
-        return {}
+        return {}, []
     waiting = [line for line in out.splitlines() if line.startswith('Inst ')]
-    return {'updates': len(waiting), 'security': sum('security' in line.lower() for line in waiting)}
+    repairs = [line.split()[1] for line in waiting if 'security' in line.lower()]
+    return {'updates': len(waiting), 'security': len(repairs)}, repairs
 
 
 def changed_at(*paths):
@@ -865,8 +869,298 @@ def refused_log(text):
 
     return {'ports': told(ports), 'countries': told(countries(senders))}
 
+# --- Who comes in, and what starts by itself ----------------------------------------------------------------------------
 
-def states(items):
+def mark(text, length=6):
+    """Shows that something is another one than before, and not what it is."""
+    return hashlib.sha256(text if isinstance(text, bytes) else text.encode()).hexdigest()[:length]
+
+
+def network_of(text):
+    """Where somebody came from, without the exact address."""
+    try:
+        address = ipaddress.ip_address(text.partition('%')[0])
+        address = getattr(address, 'ipv4_mapped', None) or address
+        return str(ipaddress.ip_network('{}/{}'.format(address, 24 if address.version == 4 else 48), strict=False))
+    except ValueError:
+        return 'an unknown network'
+
+
+REFUSED = re.compile(r'^(Failed (?!none)\S+ for|Invalid user|Connection (closed|reset) by (authenticating|invalid) user|FAILED SU|FAILED LOGIN|.*(incorrect password attempt|NOT in sudoers|authentication failure))')
+
+
+def login_of(program, message, uid):
+    """What one line of the log says: (kind, account, how, key, network), or None. Of a command it is never told which one."""
+    if program.startswith('sshd') and uid == '0':
+        found = re.match(r'^Accepted (\S+) for (\S+) from (\S+) port \d+(?: \S+?:? .*?(SHA256:[A-Za-z0-9+/]+))?', message)
+        return found and ('LOGIN', found[2], 'key' if found[1] == 'publickey' else 'password' if found[1].startswith(('password', 'keyboard')) else found[1], found[4] or '', network_of(found[3]))
+    if program == 'login' and uid == '0':
+        found = re.match(r'^(?:LOGIN ON \S+ BY (\S+)|ROOT LOGIN\s+ON \S+)', message)
+        return found and ('LOGIN', found[1] or 'root', 'password', '', 'its own screen')
+    if program == 'sudo':
+        found = re.match(r'^\s*(\S+) : (?!.*(?:incorrect password|NOT in sudoers|not allowed|a password is required)).*?\bUSER=root\b', message)
+        return found and found[1] != 'root' and ('ROOT', found[1], 'sudo', '', '') or None
+    if program == 'su':
+        found = re.match(r'^\(to root\) (\S+) on', message)
+        return found and found[1] != 'root' and ('ROOT', found[1], 'su', '', '') or None
+    return None
+
+
+def logins(kept, now):
+    """From the log of the system since the last look, the first time of a week. The same within an hour is one."""
+    known = kept.get('logins') or {}
+    asked = ['journalctl', '-q', '--no-pager', '-o', 'json', '--output-fields=MESSAGE,SYSLOG_IDENTIFIER,_UID'] + [part for name in ('sshd', 'sshd-session', 'sudo', 'su', 'login') for part in ('-t', name)]
+    text = run(asked + (['--after-cursor', known['cursor']] if known.get('cursor') else ['--since', '-7d', '-n', '20000']), 30)
+    if text is None:
+        kept.pop('logins', None)
+        return None, 0
+    cursor, events, refused = known.get('cursor'), {one['id']: one for one in known.get('events', [])}, known.get('refused', [])
+    for line in text.splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        cursor, at, message = entry.get('__CURSOR', cursor), int(entry.get('__REALTIME_TIMESTAMP', 0)) / 1e6, entry.get('MESSAGE')
+        if not isinstance(message, str):
+            continue
+        if REFUSED.match(message):
+            refused.append(int(at))
+            continue
+        seen = login_of(entry.get('SYSLOG_IDENTIFIER', ''), message, entry.get('_UID'))
+        if seen:
+            name = mark(json.dumps([*seen, int(at // HOUR)]), 32)
+            events.setdefault(name, dict(zip(('kind', 'account', 'how', 'key', 'network'), (part[:100] for part in seen)), id=name, at=datetime.fromtimestamp(at, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')))
+    newest = sorted(events.values(), key=lambda one: one['at'])[-MOST_EVENTS:]
+    refused = [at for at in refused if at > now - HOUR][-20000:]
+    kept['logins'] = {'cursor': cursor, 'events': newest, 'refused': refused}
+    return newest, len(refused)
+
+
+# Whoever is in one of these can become root.
+POWERFUL = ('root', 'sudo', 'wheel', 'admin', 'adm', 'docker', 'lxd', 'incus', 'incus-admin', 'libvirt', 'disk', 'shadow', 'kvm')
+
+
+def accounts():
+    """Who can sign in or has special rights. Of a password only on which day it was made."""
+    groups, days = collections.defaultdict(set), {}
+    names = {}
+    for line in read('/etc/group').splitlines():
+        parts = line.split(':')
+        if len(parts) == 4:
+            names[parts[2]] = parts[0]
+            if parts[0] in POWERFUL:
+                for member in filter(None, parts[3].split(',')):
+                    groups[member].add(parts[0])
+    for line in read('/etc/shadow').splitlines():
+        parts = line.split(':')
+        if len(parts) > 2 and parts[1].startswith('$') and parts[2].isdigit():
+            days[parts[0]] = datetime.fromtimestamp(int(parts[2]) * 86400, timezone.utc).date().isoformat()
+    found = {}
+    for line in read('/etc/passwd').splitlines():
+        name, _, uid, gid, _, _, shell = (line.split(':') + [''] * 7)[:7]
+        if names.get(gid) in POWERFUL:
+            groups[name].add(names[gid])
+        can_enter = shell and not re.search(r'/(nologin|false|sync|halt|shutdown)$', shell)
+        if can_enter or uid == '0' or groups[name] - {'adm', 'shadow'}:
+            says = [('' if uid != '0' else 'is root'), 'may sign in' if can_enter else 'has no shell', 'in ' + ', '.join(sorted(groups[name])) if groups[name] else '', 'password of ' + days[name] if name in days else 'no password']
+            found[name] = ', '.join(filter(None, says))
+    return found
+
+
+def keys():
+    """Who may come in with which key, by its fingerprint. Of limits only their names, because a command can hold a password."""
+    said = re.search(r'^authorizedkeysfile (.+)$', run(['sshd', '-T']) or '', re.M | re.I)
+    places, found = (said[1].split() if said else ['.ssh/authorized_keys', '.ssh/authorized_keys2']), {}
+    for account in pwd.getpwall():
+        for place in places:
+            path = place.replace('%h', account.pw_dir).replace('%u', account.pw_name).replace('%%', '%')
+            for line in read(path if path.startswith('/') else os.path.join(account.pw_dir, path)).splitlines():
+                key = re.search(r'(?:^|\s)((?:ssh|ecdsa|sk-ssh|sk-ecdsa)-[\w@.-]+) ([A-Za-z0-9+/=]+)', line)
+                if not key or line.lstrip().startswith('#'):
+                    continue
+                try:
+                    print_ = 'SHA256:' + base64.b64encode(hashlib.sha256(base64.b64decode(key[2])).digest()).decode().rstrip('=')
+                except ValueError:
+                    continue
+                limits = sorted(set(re.findall(r'(?:^|,)([a-z][a-z-]*)(?==|,|$)', re.sub(r'"(?:\\.|[^"\\])*"', '', line[:key.start()].strip()))))
+                # Twice, and only once with limits, is a key without limits.
+                name, says = '{} of {}'.format(print_, account.pw_name), ', '.join([key[1]] + (['limited by ' + ', '.join(limits)] if limits else []))
+                found[name] = says if found.get(name, says) == says else ' and '.join(sorted({found[name], says}))
+    return found
+
+
+def program_in(command):
+    """Of a command only its program, and a mark that shows when the rest is another one."""
+    words = [word for word in command.split() if not re.match(r'^\w+=', word)]
+    program = next((word for word in words if re.match(r'^[\w./-]+$', word) and word not in ('cd', 'test', 'exec', 'nice', 'root')), 'a command')
+    return program if command.strip() == program else '{} ({})'.format(program, mark(command))
+
+
+def sudo_rules():
+    found, waiting, seen = {}, ['/etc/sudoers'], set()
+    while waiting:
+        path = waiting.pop(0)
+        if path in seen or len(seen) > 200:
+            continue
+        seen.add(path)
+        for line in re.sub(r'\\\n', ' ', read(path)).splitlines():
+            line = ' '.join(line.split())
+            more = re.match(r'^[#@]include(dir)? "?([^"]+)"?$', line)
+            if more:
+                place = more[2] if more[2].startswith('/') else os.path.join(os.path.dirname(path), more[2])
+                waiting += sorted(one for one in glob.glob(place + '/*') if '.' not in os.path.basename(one) and not one.endswith('~')) if more[1] else [place]
+                continue
+            if not line or line.startswith('#'):
+                continue
+            who, sign, what = line.partition('=')
+            rights = re.match(r'^(\s*\([^)]*\))?((?:\s*[A-Z_]+:)*)\s*(.*)$', what)
+            if sign and rights and not line.startswith('Defaults') and not re.match(r'^(User|Runas|Host)_Alias', line):
+                line = '{}={}'.format(who, ''.join([rights[1] or '', rights[2] or '', ' ' if rights[1] or rights[2] else '', ', '.join(program_in(one.strip()) for one in re.split(r'(?<!\\),', rights[3]))])).strip()
+            found[fitting(line, 400)] = ''
+    return found
+
+
+def packages_of(paths):
+    """Which package brought a file. Asking dpkg for many at once takes minutes, so its lists are read here, all of them once."""
+    # Newer systems have moved /lib to /usr/lib, and the lists do not all know it.
+    wanted, found = {}, {}
+    for path in paths:
+        for one in (path, re.sub(r'^/usr(?=/(lib|lib64|bin|sbin)/)', '', path)):
+            wanted.setdefault(one, set()).add(path)
+    for name in glob.glob('/var/lib/dpkg/info/*.list') if wanted else []:
+        try:
+            with open(name, encoding='utf-8', errors='replace') as file:
+                for one in wanted.keys() & set(file.read().splitlines()):
+                    found.update(dict.fromkeys(wanted[one], os.path.basename(name)[:-len('.list')].split(':')[0]))
+        except OSError:
+            continue
+    return found
+
+
+def content(path, most=2_000_000):
+    try:
+        with open(path, 'rb') as file:
+            return file.read(most)
+    except OSError:
+        return None
+
+
+def as_packed(paths):
+    """The checksums (MD5) that the packages have for these files, with the name of the package."""
+    found, wanted, owners = {}, set(paths), packages_of(paths)
+    package = ''
+    for line in read('/var/lib/dpkg/status').splitlines():
+        if line.startswith('Package: '):
+            package = line[9:]
+        elif line.startswith(' /'):
+            parts = line.split()
+            if parts[0] in wanted and len(parts) > 1:
+                found[parts[0]] = [package, parts[1]]
+    for owner in set(owners.values()):
+        for path in glob.glob('/var/lib/dpkg/info/{}.md5sums'.format(glob.escape(owner))) + glob.glob('/var/lib/dpkg/info/{}:*.md5sums'.format(glob.escape(owner))):
+            for line in read(path).splitlines():
+                known, _, name = line.partition('  ')
+                if '/' + name in wanted:
+                    found.setdefault('/' + name, [owner, known])
+    return found
+
+
+DPKG = '/var/lib/dpkg/status'
+
+
+def jobs_and_starts(cache, now):
+    """What runs by itself: timers and cron jobs, and the units that start with the system. (jobs, starts)"""
+    listed = run(['systemctl', 'list-unit-files', '--type=service,socket,path,timer', '--state=enabled,enabled-runtime', '--no-legend', '--no-pager'])
+    if listed is None:
+        return None, None
+    units_, jobs, starts = [line.split()[0] for line in listed.splitlines() if line.strip() and not line.startswith('snap')], {}, {}
+    shown = [dict(line.partition('=')[::2] for line in reversed(block.splitlines())) for block in (run(['systemctl', 'show', '--no-pager', '-p', 'Id,FragmentPath,TimersCalendar,TimersMonotonic,DropInPaths', *[name for name in units_ if '@.' not in name]], 30) or '').split('\n\n')]
+    files = {one['Id']: one.get('FragmentPath', '') for one in shown if one.get('Id')}
+    cron = [path for path in glob.glob('/etc/cron.hourly/*') + glob.glob('/etc/cron.daily/*') + glob.glob('/etc/cron.weekly/*') + glob.glob('/etc/cron.monthly/*') if os.path.isfile(path)]
+    paths = sorted(filter(None, [*files.values(), *cron]))
+    owners = cache.get('owners ' + mark(json.dumps([changed_at(DPKG), paths]), 16), 24 * HOUR, lambda: packages_of(paths), now)
+
+    def origin(path):
+        return 'of the package ' + owners[path] if path in owners else 'own ({})'.format(mark(content(path) or b'', 8))
+
+    for one in shown:
+        name, path = one.get('Id'), one.get('FragmentPath', '')
+        if not name:
+            continue
+        when = re.findall(r'On(?:Calendar|\w+Sec|\w+USec)=[^;}]+', one.get('TimersCalendar', '') + ' ' + one.get('TimersMonotonic', ''))
+        (jobs if name.endswith('.timer') else starts)[name] = '{}{}'.format(origin(path), ': ' + ', '.join(' '.join(part.split()) for part in when) if when else '')
+        for more in one.get('DropInPaths', '').split():
+            if more.startswith('/etc/') or more.startswith('/run/systemd/system/'):
+                starts['{}, changed by {}'.format(name, os.path.basename(more))] = mark(content(more) or b'', 8)
+    for path in cron:
+        jobs[path] = origin(path)
+    for path in ['/etc/crontab', *glob.glob('/etc/cron.d/*'), *glob.glob('/var/spool/cron/crontabs/*')]:
+        has_user = path.startswith('/etc/')
+        for line in read(path).splitlines():
+            line = line.strip()
+            when = re.match(r'^(@\w+|(?:\S+\s+){4}\S+)\s+(.+)$', line)
+            if not line or line.startswith('#') or not when or re.match(r'^\w+\s*=', line):
+                continue
+            user, command = when[2].split(None, 1) if has_user and ' ' in when[2].strip() else (os.path.basename(path), when[2])
+            jobs['{} as {}: {}'.format(' '.join(when[1].split()), user, program_in(command))] = 'in ' + path
+    return jobs, starts
+
+
+# What somebody would change to stay, and the settings of the servers that others reach. The owner can add more.
+FILES = ['/etc/ssh/sshd_config', '/etc/ssh/sshd_config.d/*', '/etc/ld.so.preload', '/etc/rc.local', '/etc/hosts', '/etc/environment', '/etc/profile', '/etc/profile.d/*', '/etc/pam.d/*',
+         '/etc/nginx/**', '/etc/apache2/**', '/etc/caddy/**', '/etc/haproxy/*.cfg', '/etc/postfix/*.cf', '/etc/dovecot/**/*.conf', '/etc/opendkim.conf', '/etc/stalwart/*', '/opt/stalwart*/etc/*']
+
+
+def important(config, cache, now):
+    """Chosen files by their checksum. One that is as its package brought it says so, and stays the same after an update."""
+    wanted = [str(one) for one in config.get('files', []) if str(one).startswith('/')][:200]
+    paths = sorted({path for one in FILES + [part for name in wanted for part in (name, name.rstrip('/') + '/**')] for path in glob.glob(one, recursive=True) if os.path.isfile(path) and not re.search(r'(~|\.dpkg-\w+|\.swp|\.ucf-\w+)$', path)})[:1000]
+    real = {path: os.path.realpath(path) for path in paths}
+    packed = cache.get('packed ' + mark(json.dumps([changed_at(DPKG), sorted(real.values())]), 16), 24 * HOUR, lambda: as_packed(sorted(set(real.values()))), now)
+    found = {}
+    for path in paths:
+        text = content(path)
+        if text is None:
+            continue
+        about_ = os.stat(path)
+        package, known = packed.get(real[path], [None, None])
+        is_packed = known is not None and hashlib.md5(text).hexdigest() == known
+        try:
+            owner = pwd.getpwuid(about_.st_uid).pw_name
+        except KeyError:
+            owner = str(about_.st_uid)
+        found[path] = '{}, {} {:o}'.format('as in its package ' + package if is_packed else mark(text, 12), owner, about_.st_mode & 0o7777)
+    return found
+
+
+def reached():
+    """The programs that others can reach, with the packages of what they have loaded, and what of that is older than what is installed."""
+    pids = collections.defaultdict(set)
+    for line in (run(['ss', '-H', '-tulpn']) or '').splitlines():
+        parts = line.split(None, 6)
+        if len(parts) > 6 and not parts[4].startswith(('127.', '[::1]', '[::ffff:127.')) and '%lo' not in parts[4]:
+            for name, pid in re.findall(r'\("([^"]*)",pid=(\d+)', parts[6]):
+                pids[name].add(pid)
+    loaded, old = {}, {}
+    for name, some in pids.items():
+        loaded[name], old[name] = set(), set()
+        # Its own root: a container, whose files are not ours.
+        for pid in sorted(some)[:3]:
+            try:
+                if os.stat('/proc/{}/root/'.format(pid)).st_dev != os.stat('/').st_dev:
+                    continue
+            except OSError:
+                continue
+            for line in read('/proc/{}/maps'.format(pid)).splitlines():
+                parts = line.split(None, 5)
+                if len(parts) == 6 and 'x' in parts[1] and parts[5].startswith(('/usr/', '/lib', '/bin', '/sbin')):
+                    (old if parts[5].endswith(' (deleted)') else loaded)[name].add(parts[5].replace(' (deleted)', ''))
+    owners = packages_of(sorted(set().union(*loaded.values(), *old.values())))
+    return {name: {'packages': sorted({owners[path] for path in loaded[name] | old[name] if path in owners}), 'old': sorted({owners.get(path, os.path.basename(path)) for path in old[name]})[:5]} for name in loaded}
+
+
+
+def states(items, cache, now):
     """Everything that the owner agrees to. One that cannot be read is left out, and then nothing is said about it."""
     found, problems, refused = {}, [], None
     try:
@@ -883,6 +1177,16 @@ def states(items):
         problems.append('firewall: {}'.format(type(error).__name__))
     if any(one['kind'] == 'wireguard' for one in items):
         found['PEERS'] = {one['name']: one['info'].get('addresses', '') for one in items if one['kind'] == 'peer'}
+    try:
+        config = json.loads(read(CONFIG) or '{}')
+    except ValueError:
+        config = {}
+    for names, work in ((('ACCOUNTS',), accounts), (('KEYS',), keys), (('SUDO',), sudo_rules), (('JOBS', 'STARTS'), lambda: jobs_and_starts(cache, now)), (('FILES',), lambda: important(config, cache, now))):
+        try:
+            lines = work()
+            found.update((name, one) for name, one in zip(names, lines if len(names) > 1 else (lines,)) if one is not None)
+        except Exception as error:
+            problems.append('{}: {}'.format(names[0].lower(), type(error).__name__))
     # A report that is too long would not be taken at all.
     return {name: dict([(name, value[:290]) for name, value in sorted(lines.items())][:MOST_LINES if sum(map(len, lines)) < 300_000 else 500]) for name, lines in found.items()}, refused, problems
 
@@ -906,10 +1210,10 @@ def as_root():
         facts['hardware'] = cache.get('hardware', HOUR, hardware, now)
     except Exception as error:
         problems.append('hardware: {}'.format(type(error).__name__))
-    agreed, refused, more = states(items)
+    agreed, refused, more = states(items, cache, now)
     if before.get('states') and agreed != before['states']:
         time.sleep(SETTLE)
-        again, refused, more = states(items)
+        again, refused, more = states(items, cache, now)
         # What is still changing is told with the next look, a minute from now.
         agreed = {name: lines if lines == again.get(name) else before['states'].get(name, lines) for name, lines in agreed.items()}
     facts['states'] = agreed
@@ -918,6 +1222,15 @@ def as_root():
         since = cache.kept.get('refused', [now - 600])[0]
         seen = cache.get('refused', 600, lambda: refused_log(run(['journalctl', '-k', '-q', '-o', 'cat', '--since', '@{}'.format(int(max(since, now - HOUR)))], 20) or ''), now)
         items.append(item('refused', 'packets', None, {'refused': refused}, seen))
+    for name, work in (('events', lambda: logins(cache.kept, now)), ('reached', lambda: cache.get('reached', 600, reached, now))):
+        try:
+            facts[name] = work()
+        except Exception as error:
+            problems.append('{}: {}'.format(name, type(error).__name__))
+    if facts.get('events'):
+        facts['events'], count = facts['events']
+        if facts['events'] is not None:
+            items.append(item('logins', 'logins', None, {'failed': count}))
     facts['kept'] = cache.kept
     text, path = json.dumps(facts), FACTS + '.new'
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640), 'w') as file:
@@ -982,21 +1295,27 @@ class Collector:
             one['values'] = {key: round(value, 3) for key, value in one['values'].items() if value is not None}
         hard = root.get('hardware') or {}
         # Counting them is by far the most work of all, and in vain while neither the lists nor the packages changed.
-        values.update(self.cache.get('updates {}'.format(changed_at('/var/lib/apt/lists', '/var/lib/apt/periodic/update-success-stamp', '/var/lib/dpkg/status')), 24 * HOUR, updates, now))
+        counts, repairs = self.cache.get('updates {}'.format(changed_at('/var/lib/apt/lists', '/var/lib/apt/periodic/update-success-stamp', DPKG)), 24 * HOUR, updates, now)
+        values.update(counts)
+        # A hole that matters: it has a repair, and others can reach the program that has it.
+        holes = ['{}: {}'.format(name, ', '.join(part for part in one['packages'] if part in repairs)) for name, one in sorted(root.get('reached', {}).items()) if set(one['packages']) & set(repairs)]
+        old = ['{}: {}'.format(name, ', '.join(one['old'])) for name, one in sorted(root.get('reached', {}).items()) if one['old']]
+        if counts and 'reached' in root:
+            values.update(holes=len(holes), old=len(old))
         wanted = restart_wanted_since()
         return {
             'at': datetime.fromtimestamp(now, timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z'),
             'upSince': datetime.fromtimestamp(now - number(read('/proc/uptime').split()[0]), timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
             'values': {key: round(value, 3) for key, value in values.items() if value is not None}, 'items': items, 'units': services, 'lateTimers': self.cache.get('timers', 300, lambda: late_timers(now)),
             'hardware': hard.get('problems'), 'restartSince': wanted and datetime.fromtimestamp(wanted, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
-            'busiest': busiest(), 'about': self.cache.get('about', HOUR, about), 'hasRoot': bool(root), 'unread': root.get('unread', []),
+            'holes': [text[:200] for text in holes[:20]], 'old': [text[:200] for text in old[:20]], 'events': root.get('events'), 'busiest': busiest(), 'about': self.cache.get('about', HOUR, about), 'hasRoot': bool(root), 'unread': root.get('unread', []),
             'states': {name: {'hash': hashlib.sha256(json.dumps(lines, sort_keys=True).encode()).hexdigest()[:32], 'lines': lines} for name, lines in root.get('states', {}).items()},
         }
 
 
 def looks(report):
     """What is well and what is not. If that changed, the next report comes sooner."""
-    return hashlib.sha256(json.dumps([[one['kind'], one['name'], one['problem'] is None] for one in report['items']] + sorted([name, state[0] in ('running', 'exited')] for name, state in report['units'].items()) + [[name, state['hash']] for name, state in report['states'].items()]).encode()).digest()
+    return hashlib.sha256(json.dumps([[one['kind'], one['name'], one['problem'] is None] for one in report['items']] + sorted([name, state[0] in ('running', 'exited')] for name, state in report['units'].items()) + [[name, state['hash']] for name, state in report['states'].items()] + [one['id'] for one in report['events'] or []]).encode()).digest()
 
 
 def short(report):
@@ -1017,7 +1336,7 @@ class Sender:
         self.path = os.path.join(STATE, 'waiting.jsonl')
         self.waiting = collections.deque((line for line in read(self.path).splitlines() if line), MOST_KEPT)
         self.written, self.has_reported = len(self.waiting), False
-        self.told = {}
+        self.told, self.heard = {}, set()
 
     def post(self, reports):
         kind = http.client.HTTPSConnection if self.where.scheme == 'https' else http.client.HTTPConnection
@@ -1035,7 +1354,8 @@ class Sender:
         """The new one first, so that the watcher hears at once that we are back. The lines of what was agreed go along only if they are new, and once an hour."""
         now = time.time()
         fresh = {name: state['hash'] for name, state in report['states'].items() if self.told.get(name, ('', 0))[0] != state['hash'] or not 0 <= now - self.told[name][1] < HOUR}
-        slim = dict(report, states={name: state if name in fresh else {'hash': state['hash']} for name, state in report['states'].items()})
+        events = report['events'] and [one for one in report['events'] if one['id'] not in self.heard]
+        slim = dict(report, events=events, states={name: state if name in fresh else {'hash': state['hash']} for name, state in report['states'].items()})
         try:
             status = self.post([json.dumps(slim, separators=(',', ':'))])
             problem = None if status == 200 else 'It answered with {}'.format(status)
@@ -1052,6 +1372,7 @@ class Sender:
                 self.add(self.waiting[-1])
             return
         self.told.update((name, (known, now)) for name, known in fresh.items())
+        self.heard = {one['id'] for one in report['events'] or []}
         if not self.has_reported:
             print('Reported', flush=True)
             self.has_reported = True
@@ -1094,10 +1415,10 @@ def wait(seconds, seen):
         if written != wait.written:
             wait.written = written
             try:
-                known = json.loads(read(FACTS) or '{}').get('states', {})
+                known = json.loads(read(FACTS) or '{}')
             except ValueError:
                 continue
-            if known != seen and seen is not None:
+            if seen is not None and (known.get('states', {}), known.get('events')) != seen:
                 return
 
 
@@ -1116,7 +1437,7 @@ def serve(config):
         sender.send(report)
         now, seen = time.time(), looks(report)
         regular = every - (now - shift) % every
-        wait(min(again, regular) if before is not None and seen != before else regular, {name: state['lines'] for name, state in report['states'].items()})
+        wait(min(again, regular) if before is not None and seen != before else regular, ({name: state['lines'] for name, state in report['states'].items()}, report['events']))
         before = seen
 
 

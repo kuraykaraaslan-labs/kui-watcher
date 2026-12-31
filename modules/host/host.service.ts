@@ -8,6 +8,7 @@ import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { isUniqueViolation } from '@/libs/typeorm/errors';
 import { isPublicAddress } from '@/modules/fetcher/fetcher.guard';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
+import EventService from '@/modules/event/event.service';
 import type { AuditAction } from '@/modules/audit_log/audit_log.types';
 import IncidentService from '@/modules/incident/incident.service';
 import { HTTP } from '@/modules/page/page.decide';
@@ -20,6 +21,7 @@ import { HostReport } from './entities/HostReport';
 import { HostState } from './entities/HostState';
 import { HostSummary } from './entities/HostSummary';
 import HostMessages from './host.messages';
+import { keepLogins } from './host.logins';
 import { hashOf } from './host.outside';
 import { keepState } from './host.state.keeper';
 import HostStateService from './host.state.service';
@@ -34,6 +36,8 @@ const OLDEST_MS = 26 * 3_600_000;
 const AHEAD_MS = 60_000;
 /** A clock that is wrong by less than this is not corrected. */
 const SKEW_MS = 10_000;
+/** The time since the start is counted anew with each report, so it moves a little by itself. */
+const RESTARTED_MS = 60_000;
 /** After a silence, what the server kept meanwhile gets this long to arrive before the end is told. */
 const SETTLE_MS = 5_000;
 /** Values of the server itself; those of services have a space in their name and are kept only if the service is watched. */
@@ -185,14 +189,18 @@ export default class HostService {
       const watched = (await manager.findBy(Watch, { hostId })).map(({ health }) => health!.topic);
       const newest = timely.filter(({ items }) => items).sort((a, b) => b.at.getTime() - a.at.getTime())[0];
       const isNew = newest !== undefined && (!host.latest || newest.at.toISOString() > host.latest.at);
-      const latest = isNew ? { ...newest, at: newest.at.toISOString(), states: {} } : null;
+      const latest = isNew ? { ...newest, at: newest.at.toISOString(), states: {}, events: null } : null;
       if (latest) {
         // What every server has is watched without being asked for.
-        const states = Object.entries(newest!.states).filter(([topic]) => Object.hasOwn(STATES, topic) && !STATES[topic]!.isTried);
+        const states = Object.entries(newest!.states).filter(([topic]) => Object.hasOwn(STATES, topic) && !STATES[topic]!.isTried && topic !== 'LOGINS');
         for (const [topic, state] of states) await keepState(manager, hostId, topic, state, now);
-        const fresh = [...topicsIn(latest), ...states.map(([topic]) => topic)].filter((topic) => !host.topics.includes(topic));
+        const { events } = newest!;
+        if (events) await keepLogins(manager, hostId, events.map((event) => ({ ...event, at: new Date(Math.min(now.getTime(), Date.parse(event.at) + shift)).toISOString() })), now);
+        const fresh = [...topicsIn(latest), ...states.map(([topic]) => topic), ...(events ? ['LOGINS'] : [])].filter((topic) => !host.topics.includes(topic));
         if (fresh.length > 0) await this.watch(manager, host, await this.siteOf(manager, host), fresh, now);
-        await manager.update(Host, { hostId }, { seenAt: now, agent, address, upSince: latest.upSince ? new Date(Date.parse(latest.upSince) + shift) : null, latest, about: latest.about ?? host.about, topics: [...host.topics, ...fresh] } as never);
+        const upSince = latest.upSince ? new Date(Date.parse(latest.upSince) + shift) : null;
+        if (upSince && host.upSince && upSince.getTime() - host.upSince.getTime() > RESTARTED_MS) await EventService.note(manager, [{ hostId, eventKey: `up ${upSince.toISOString()}`, at: upSince, kind: 'RESTART', text: 'The server started', isNew: false }]);
+        await manager.update(Host, { hostId }, { seenAt: now, agent, address, upSince, latest, about: latest.about ?? host.about, topics: [...host.topics, ...fresh] } as never);
       } else await manager.update(Host, { hostId }, { seenAt: now });
       for (const report of timely) {
         await manager.createQueryBuilder().insert().into(HostReport).values({ hostId, at: report.at, values: valuesOf({ ...report, at: report.at.toISOString() }, watched) }).orIgnore().execute();

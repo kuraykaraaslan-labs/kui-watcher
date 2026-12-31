@@ -51,6 +51,8 @@ export const REASONS: Record<CheckReason, string> = {
   JOB_FAILED: 'Job failed',
   JOB_STUCK: 'Job did not end',
   NO_BEAT: 'Waiting for the first call',
+  MAIL: 'Mail may be refused',
+  NO_ANSWER: 'Nobody answered',
   SILENT: 'Server does not report',
   NO_REPORT: 'No report',
   HOST: 'Hardware is failing',

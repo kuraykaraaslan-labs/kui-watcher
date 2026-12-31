@@ -14,8 +14,6 @@ const SUPPORT_DAYS = 60;
 const MOST_RESTARTS = 3;
 /** Once told, it has to get a little better than the limit before it counts as well. */
 const EASE = 0.05;
-/** Below that many each second nothing is a jump. */
-const LEAST_JUMP = 1;
 const JUMP_MINUTES = 10;
 /** End of the free support, by distribution and version. */
 const SUPPORT: Record<string, string> = {
@@ -64,9 +62,9 @@ async function judgeValues(rules: Rule[], values: (rule: Rule) => number | undef
     if (value === undefined) continue;
     const level = await overLimit(rule, value, past, isTold);
     const text = `${rule.label}: ${shownValue(value, rule.unit)}${rule.minutes ? ` for ${inTime(rule.minutes * 60)}` : ''}`;
-    if (rule.jump && value >= LEAST_JUMP) {
+    if (rule.jump && value >= rule.least!) {
       const [range, usual] = [await past.range(rule.key, JUMP_MINUTES), await past.usual(rule.key)];
-      if (range && usual !== null && range.min >= LEAST_JUMP && range.min >= usual * rule.jump * (isTold ? 0.5 : 1)) warnings.push(`${rule.label}: ${shownValue(value, rule.unit)}, usually ${shownValue(usual, rule.unit)}`);
+      if (range && usual !== null && range.min >= rule.least! && range.min >= usual * rule.jump * (isTold ? 0.5 : 1)) warnings.push(`${rule.label}: ${shownValue(value, rule.unit)}, usually ${shownValue(usual, rule.unit)}`);
     }
     if (level) (level === 'BAD' ? bads : warnings).push(text);
     else if (rule.key.startsWith('disk:')) {
@@ -98,7 +96,7 @@ export async function judgeHost(text: string, report: HostReportInput, own: Limi
   if (topic.kind === 'SERVICE') {
     const item = report.items?.find(({ kind, name }) => kind === topic.service && name === topic.name);
     if (!item) {
-      const needsRoot = ['peer', 'wireguard', 'openvpn', 'docker', 'container', 'bans', 'refused'].includes(topic.service);
+      const needsRoot = ['peer', 'wireguard', 'openvpn', 'docker', 'container', 'bans', 'refused', 'logins'].includes(topic.service);
       if (needsRoot && !report.hasRoot) return { verdict: null, unknown: { reason: 'NO_REPORT', detail: 'The part of the agent that reads this does not run: look at kui-watcher-agent-root.timer.' }, isSure: true };
       return { verdict: bad('SERVICE', 'It is not there any more'), isSure: false };
     }
@@ -122,6 +120,7 @@ export async function judgeHost(text: string, report: HostReportInput, own: Limi
       const again = Object.entries(report.units).filter(([name, [, count]]) => before && count - (before[name] ?? 0) >= MOST_RESTARTS).map(([name, [, count]]) => `${name} was started again ${count - (before![name] ?? 0)} times in 10 minutes`);
       return verdictOf('SERVICE', [...failed, ...again], report.lateTimers.map((name) => `${name} is late by more than an hour`), false);
     }
+    case 'HOLES': return withBusiest(verdictOf('LIMIT', bads, warnings), [...report.holes, ...report.old].join('; '));
     case 'UPDATES': {
       const more: string[] = [];
       const waits = report.restartSince ? Math.floor((now.getTime() - Date.parse(report.restartSince)) / DAY_MS) : 0;

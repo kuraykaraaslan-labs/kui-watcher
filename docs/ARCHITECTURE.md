@@ -43,6 +43,7 @@ other people's sites, crawling whole sites.
 | `CERTIFICATE`, `DOMAIN` | How many days are left? | 8 |
 | `TCP`, `DNS` | Does the port answer, does the record say what it should? | 8 |
 | `HEARTBEAT` | Did the job report in time? The job calls us | 8 |
+| `MAIL` | Can others trust the mail of a domain: SPF, DKIM, DMARC, blocklists? | 14 |
 | `HOST` | Is the server healthy? Its agent reports | 12 |
 | `HOST`, an agreed state | Is open what should be open, and nothing else? Are accounts, keys and important files as agreed? | 13, 14 |
 
@@ -187,7 +188,7 @@ the ports that open from outside are tried by the fetcher, and the rules of a pr
 | `host_state` | The newest list of lines of each state, and how far the look from outside is | Until deleted |
 | `agreed_state` | What was confirmed, by whom and when, with all earlier versions | Always |
 | `cloud_account` | A connected provider, its token encrypted | Until deleted |
-| `event` | Logins, restarts, deployments, changes | 1 year |
+| `event` | Logins, use of root rights, restarts of servers | 1 year |
 | `api_key`, `deployer` | Keys for programs as their hash; a connected kui-deployer with its last answer | Until deleted |
 | `channel`, `delivery` | Ways to tell somebody, and whether it arrived | Deliveries 90 days |
 

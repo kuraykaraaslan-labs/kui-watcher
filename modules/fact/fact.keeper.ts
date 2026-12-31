@@ -11,6 +11,7 @@ import type { Verdict } from '@/modules/watch/watch.decide';
 import type { CheckReason } from '@/modules/watch/watch.types';
 import { daysLeft, endOf, judgeBeat, judgeRecords, judgeTcp, warningOf, type Ends } from './fact.decide';
 import FactMessages from './fact.messages';
+import { lookAtMail } from './fact.mail';
 import { registrationOf } from './fact.rdap';
 import { FactMemorySchema, type FactMemory, type FactSettings } from './fact.types';
 
@@ -46,6 +47,13 @@ export async function lookAtFact(kind: Watch['watchKind'], fact: FactSettings, s
     return { verdict: failure ? failed(failure.reason, failure.detail) : judgeRecords(records ?? [], fact), ms, records: records ?? undefined, shown: records ?? [] };
   }
   const begin = Date.now();
+  if (kind === 'MAIL') {
+    const { problems, notes, unknown } = await lookAtMail(host, fact.selectors ?? [], fact.expected, (name, type) => probeThroughFetcher({ kind: 'DNS', host: name, type }, stopped));
+    const shown = [...notes, ...unknown.map((what) => `Not known: ${what}`)];
+    // What is wrong for sure counts, also if something else could not be asked.
+    if (problems.length > 0) return { verdict: failed('MAIL', problems.join('. ').slice(0, 1_000)), ms: Date.now() - begin, shown };
+    return unknown.some((what) => !what.startsWith('blocklists')) ? { verdict: null, unknown: { reason: 'NO_ANSWER', detail: `Nobody answered about: ${unknown.join(', ')}` }, ms: Date.now() - begin, shown } : { verdict: FINE, ms: Date.now() - begin, shown };
+  }
   const found = await registrationOf(host, (order) => fetchThroughFetcher(order, stopped));
   const ms = Date.now() - begin;
   switch (found.kind) {

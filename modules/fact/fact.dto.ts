@@ -7,7 +7,7 @@ import { BeatEventEnum, FactKindEnum, type FactKind } from './fact.types';
 
 /** How often at most, and how often if nobody says otherwise. The registries belong to others. */
 export const FACT_SECONDS: Record<FactKind, { least: number; usual: number }> = {
-  CERTIFICATE: { least: 300, usual: 21_600 }, DOMAIN: { least: 21_600, usual: 86_400 }, DNS: { least: 60, usual: 3_600 }, TCP: { least: 30, usual: 60 }, HEARTBEAT: { least: 60, usual: 86_400 },
+  CERTIFICATE: { least: 300, usual: 21_600 }, DOMAIN: { least: 21_600, usual: 86_400 }, DNS: { least: 60, usual: 3_600 }, TCP: { least: 30, usual: 60 }, MAIL: { least: 3_600, usual: 21_600 }, HEARTBEAT: { least: 60, usual: 86_400 },
 };
 const HOST = /^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)*[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?$/;
 
@@ -26,14 +26,18 @@ const Asked = z.object({
   greeting: z.string().trim().max(200).default(''),
   recordType: RecordTypeEnum.default('A'),
   expected: lines(50, 2_000).default([]),
+  selectors: z.string().max(500).default('').transform((text) => [...new Set(text.toLowerCase().split(/[\s,]+/).filter(Boolean))].slice(0, 10)),
   isExact: z.boolean().default(false),
   graceSeconds: z.coerce.number<number | string>().int().min(60, 'Use at least a minute').max(7 * 86_400, 'Use at most 7 days').default(1_800),
 });
 type Context = { addIssue: (issue: { code: 'custom'; path: string[]; message: string }) => void };
-function check({ watchKind, host }: z.output<typeof Asked>, context: Context): void {
+function check({ watchKind, host, expected, selectors }: z.output<typeof Asked>, context: Context): void {
   const tidy = tidyHost(host);
   if (watchKind === 'HEARTBEAT') return;
-  if (!tidy || (watchKind === 'DOMAIN' && !tidy.includes('.'))) context.addIssue({ code: 'custom', path: ['host'], message: host.trim() ? 'This is not the name of a server' : 'Enter a name' });
+  if (!tidy || ((watchKind === 'DOMAIN' || watchKind === 'MAIL') && !tidy.includes('.'))) context.addIssue({ code: 'custom', path: ['host'], message: host.trim() ? 'This is not the name of a server' : 'Enter a name' });
+  if (watchKind !== 'MAIL') return;
+  if (expected.some((address) => !z.ipv4().safeParse(address).success)) context.addIssue({ code: 'custom', path: ['expected'], message: 'Use one IPv4 address per line' });
+  if (selectors.some((name) => !/^[a-z0-9_]([a-z0-9._-]{0,61}[a-z0-9])?$/.test(name))) context.addIssue({ code: 'custom', path: ['selectors'], message: 'Use the names before "._domainkey"' });
 }
 export const TryFactDTO = Asked.superRefine(check);
 export type TryFactInput = z.output<typeof TryFactDTO>;

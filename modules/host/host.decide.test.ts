@@ -79,3 +79,11 @@ it('an unusual jump of what the firewall refuses', async () => {
   expect((await judge('service refused packets', refused(20), usual(null, 15)))[0]).toBe('OK');
   expect((await judge('service refused packets', refused(0.5), usual(0.001, 0.5)))[0]).toBe('OK');
 });
+
+it('a hole counts after a day, with the names of the programs', async () => {
+  const holes = (minutes: number) => judge('HOLES', report({ values: { holes: 1, old: 0 }, holes: ['nginx: libssl3'] }), past({ range: async (_, wanted) => (wanted <= minutes ? { min: 1, max: 1 } : null) }));
+  expect((await holes(600))[0]).toBe('OK');
+  expect(await holes(1_440)).toEqual(['SLOW', 'Programs that others reach, and a repair waits: 1 for 24 hours. nginx: libssl3']);
+  const failed = (count: number) => judge('service logins logins', report({ hasRoot: true, items: [{ kind: 'logins', name: 'logins', problem: null, values: { failed: count } }] }), past({ usual: async () => 3, range: async () => ({ min: count, max: count }) }));
+  expect([(await failed(150))[0], await failed(400)]).toEqual(['OK', ['SLOW', 'Refused in the last hour: 400, usually 3']]);
+});

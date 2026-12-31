@@ -137,7 +137,7 @@ systemctl restart kui-watcher-agent-root.timer
 systemctl start kui-watcher-agent-root.service || say 'the part for root did not work: journalctl -u kui-watcher-agent-root'
 SINCE=$(date +%s)
 systemctl restart kui-watcher-agent.service
-for ((i = 0; i < 30; i++)); do
+for ((i = 0; i < 90; i++)); do
   if journalctl -q -u kui-watcher-agent.service --since "@$SINCE" -o cat 2>/dev/null | grep -q '^Reported'; then say "it reports to $PANEL"; exit 0; fi
   sleep 1
 done

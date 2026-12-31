@@ -21,7 +21,7 @@ export const CheckReasonEnum = z.enum([...FetchFailureEnum.options, 'STATUS', 'T
   /** Only of pages: they could not be compared. */
   'BLOCKED', 'NEEDS_LOGIN', 'ALMOST_EMPTY', 'PART_MISSING', 'NOT_A_PAGE', 'ROBOTS', 'PATTERN',
   /** Only of facts. */
-  'GREETING', 'RECORD', 'NAME_ENDED', 'NO_END', 'JOB_MISSING', 'JOB_FAILED', 'JOB_STUCK', 'NO_BEAT',
+  'GREETING', 'RECORD', 'NAME_ENDED', 'NO_END', 'JOB_MISSING', 'JOB_FAILED', 'JOB_STUCK', 'NO_BEAT', 'MAIL', 'NO_ANSWER',
   /** Only of our own servers. */
   'SILENT', 'NO_REPORT', 'HOST', 'SERVICE', 'LIMIT', 'NOT_AGREED']);
 export type CheckReason = z.infer<typeof CheckReasonEnum>;

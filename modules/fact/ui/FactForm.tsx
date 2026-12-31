@@ -22,14 +22,15 @@ const ABOUT: Record<FactKind, string> = {
   DOMAIN: 'When the registration of a name ends, from its registry. Not every registry tells it; then this says so.',
   DNS: 'Whether a record says what it should. Without an expected value, every change is told, for example another name server.',
   TCP: 'Whether a port answers, for example of a mail server.',
+  MAIL: 'Whether other mail servers can trust the mail of a domain: SPF, DKIM and DMARC, and whether the server that sends stands on a blocklist. Lists that do not answer to your name server are left out.',
   HEARTBEAT: 'A job, for example a backup, calls a secret address when it is done. If it does not call in time, you are told.',
 };
-const NAMES: Record<FactKind, string> = { CERTIFICATE: 'Certificate', DOMAIN: 'Registration', DNS: 'DNS record', TCP: 'Does it answer?', HEARTBEAT: 'Backup' };
+const NAMES: Record<FactKind, string> = { CERTIFICATE: 'Certificate', DOMAIN: 'Registration', DNS: 'DNS record', TCP: 'Does it answer?', MAIL: 'Mail', HEARTBEAT: 'Backup' };
 
 function startOf(watch: WatchDetails | null, siteName: string, watchKind: FactKind): FactWatchForm {
   const fact = watch?.fact;
   return {
-    host: '', port: watchKind === 'TCP' ? 25 : 443, greeting: '', recordType: 'A', isExact: false, graceSeconds: 1_800, ...fact, expected: fact?.expected.join('\n') ?? '',
+    host: '', port: watchKind === 'TCP' ? 25 : 443, greeting: '', recordType: 'A', isExact: false, graceSeconds: 1_800, ...fact, expected: fact?.expected.join('\n') ?? '', selectors: fact?.selectors?.join(' ') ?? '',
     watchKind, name: watch?.name ?? NAMES[watchKind], siteName, rhythm: watch?.schedule ? 'TIMES' : 'INTERVAL', intervalSeconds: watch?.intervalSeconds ?? FACT_SECONDS[watchKind].usual, schedule: watch?.schedule ?? '0 3 * * *', timeZone: watch?.timeZone ?? ownTimeZone(), dependsOnId: watch?.dependsOnId ?? null, channelIds: watch?.channelIds ?? null,
   };
 }
@@ -80,11 +81,13 @@ export function FactForm({ watch, siteName, kind }: { watch: WatchDetails | null
             <p className="text-sm text-text-secondary">{ABOUT[watchKind]}</p>
             {!isJob && (
               <div className="grid gap-4 sm:grid-cols-2">
-                <Input id="host" label={watchKind === 'DOMAIN' ? 'Registered name' : 'Name of the server'} required placeholder={{ CERTIFICATE: 'mail.example.com', DOMAIN: 'example.com', DNS: 'example.com', TCP: 'mail.example.com' }[watchKind]} error={errors.host?.message} {...register('host')} />
+                <Input id="host" label={watchKind === 'DOMAIN' ? 'Registered name' : watchKind === 'MAIL' ? 'Domain, as after the @' : 'Name of the server'} required placeholder={{ CERTIFICATE: 'mail.example.com', DOMAIN: 'example.com', DNS: 'example.com', TCP: 'mail.example.com', MAIL: 'example.com' }[watchKind]} error={errors.host?.message} {...register('host')} />
                 {(watchKind === 'TCP' || watchKind === 'CERTIFICATE') && <Input id="port" label="Port" type="number" required hint={watchKind === 'CERTIFICATE' ? 'One that speaks TLS from the first byte, like 443, 465 or 993' : 'For example 25, 587 or 22'} error={errors.port?.message} {...register('port')} />}
                 {watchKind === 'TCP' && <Input id="greeting" label="It greets with" placeholder="220" hint="What it says first must begin with this. Empty: an open port is enough" error={errors.greeting?.message} {...register('greeting')} />}
                 {watchKind === 'DNS' && <Select id="recordType" label="Type" options={TYPES} {...register('recordType')} />}
                 {watchKind === 'DNS' && <Textarea id="expected" label="Expected" rows={3} hint="One value per line. Empty: tell every change" error={errors.expected?.message} {...register('expected')} />}
+                {watchKind === 'MAIL' && <Input id="selectors" label="Names of the DKIM keys" placeholder="default" hint="What stands before ._domainkey, several with spaces. Empty: DKIM is not looked at" error={errors.selectors?.message} {...register('selectors')} />}
+                {watchKind === 'MAIL' && <Textarea id="expected" label="Addresses that send" rows={2} hint="One IPv4 address per line. Empty: those of its mail servers (MX)" error={errors.expected?.message} {...register('expected')} />}
                 {watchKind === 'DNS' && <Controller control={control} name="isExact" render={({ field }) => <Toggle id="isExact" label="And nothing else" description="Another value beside the expected ones is a failure too" checked={field.value ?? false} onChange={field.onChange} />} />}
               </div>
             )}

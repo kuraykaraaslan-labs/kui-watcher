@@ -1,4 +1,4 @@
-import type { Difference, Lines } from './host.types';
+import type { Difference, Lines, LoginEvent } from './host.types';
 
 const patternOf = (text: string): RegExp => new RegExp(`^${text.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'i');
 /** A pattern fits the name of a line, or the name and what it is. */
@@ -20,6 +20,17 @@ export function differenceOf(before: Lines, now: Lines, ignored: string[] = []):
 export const isSame = ({ added, removed, changed }: Difference): boolean => [added, removed, changed].every((part) => Object.keys(part).length === 0);
 /** One word for each difference, to know whether it was told already. */
 export const idsOf = ({ added, removed, changed }: Difference): string[] => [...Object.keys(added).map((name) => `+${name}`), ...Object.keys(removed).map((name) => `-${name}`), ...Object.entries(changed).map(([name, [, value]]) => `~${name} ${value}`)];
+
+/** What of a login can be new. The network counts for the server and not for each account, or a journey would be many messages. */
+export function linesOfLogin({ kind, account, how, key, network }: LoginEvent): Lines {
+  if (kind === 'ROOT') return { [`${account} as root`]: how };
+  return { [`Account ${account}`]: '', ...(key ? { [`${key} for ${account}`]: 'key' } : { [`${account} by ${how}`]: '' }), [`From ${network}`]: '' };
+}
+export function textOfLogin({ kind, account, how, key, network }: LoginEvent): string {
+  return kind === 'ROOT' ? `${account} used the rights of root (${how})` : `${account} came in from ${network}, by ${how}${key && ` ${shortKey(key)}`}`;
+}
+/** Enough to find it in a list, and one line in a message. */
+const shortKey = (text: string): string => text.replace(/(SHA256:[\w+/]{10})[\w+/]+/, '$1…');
 
 const GUARD = /^(Incoming (IPv[46]) is filtered|ufw)$/;
 const many = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
@@ -44,6 +55,21 @@ export function wordsFor(topic: string, difference: Difference): { bads: string[
   if (topic === 'OUTSIDE') {
     const port = (name: string): string => name.replace(/ on .*/, '');
     return { bads: [...new Set(Object.keys(added).map((name) => `${port(name)} is open from outside`))], warnings: [...new Set(Object.keys(removed).map((name) => `${port(name)} is not open any more`))], isUrgent: false };
+  }
+  if (topic === 'LOGINS') return { bads: Object.keys(added).map((name) => `Never seen before: ${shortKey(name)}`), warnings: [], isUrgent: false };
+  if (topic === 'SUDO') return { bads: Object.keys(added).length > 0 ? [many(Object.keys(added).length, 'new rule')] : [], warnings: Object.keys(removed).length > 0 ? [`${many(Object.keys(removed).length, 'rule')} gone`] : [], isUrgent: false };
+  if (topic === 'KEYS') {
+    const who = (names: string[]): string => [...new Set(names.map((name) => name.replace(/^\S+ of /, '')))].join(', ');
+    const [news, less, other] = [added, removed, changed].map((part) => Object.keys(part)) as [string[], string[], string[]];
+    return { bads: [...(news.length > 0 ? [`${many(news.length, 'new key')} for ${who(news)}`] : []), ...(other.length > 0 ? [`Other limits of a key for ${who(other)}`] : [])], warnings: less.length > 0 ? [`${many(less.length, 'key')} gone for ${who(less)}`] : [], isUrgent: false };
+  }
+  if (topic === 'FILES') return { bads: [...Object.keys(added).map((name) => `New: ${name}`), ...Object.keys(changed).map((name) => `Changed: ${name}`)], warnings: Object.keys(removed).map((name) => `Gone: ${name}`), isUrgent: false };
+  if (topic === 'JOBS' || topic === 'STARTS') {
+    // What a package brings was installed by somebody who may do that, or by the updates of the night.
+    const isPacked = ([, value]: [string, string]): boolean => value.startsWith('of the package ');
+    const news = Object.entries(added);
+    const words = Object.entries(changed).map(([name]) => `Changed: ${name}`);
+    return { bads: [...news.filter((line) => !isPacked(line)).map(([name]) => `New: ${name}`), ...words], warnings: [...news.filter(isPacked).map(([name, value]) => `New: ${withValue(name, value.split(':')[0]!)}`), ...Object.keys(removed).map((name) => `Gone: ${name}`)], isUrgent: false };
   }
   return {
     bads: [...Object.entries(added).map(([name, value]) => `New: ${withValue(name, value)}`), ...Object.entries(changed).map(([name, [before, after]]) => `${name}: now ${after}, before ${before}`)],
