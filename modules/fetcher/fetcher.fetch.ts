@@ -76,6 +76,8 @@ function ask(socket: Socket, url: URL, method: FetchMethod, body: string | undef
     // Without `agent`: with one, also with `false`, Node would leave out `createConnection` and connect by itself, unchecked.
     const call = request({ createConnection: () => socket, method, path: `${url.pathname}${url.search}`, headers: { ...headers, Host: url.host, ...(method === 'POST' ? { 'Content-Length': Buffer.byteLength(body ?? '') } : {}) }, signal, maxHeaderSize: 64 * 1024 }, resolve);
     call.once('error', reject);
+    // Nobody asked for another protocol, and without this the answer would never come to an end.
+    call.once('upgrade', () => { socket.destroy(); reject(new FetchError('BAD_ANSWER', 'It changes to another protocol without being asked')); });
     call.end(method === 'POST' ? body : undefined);
   });
 }
@@ -143,10 +145,21 @@ export function failureOf(error: unknown, step: FetchStep, timeout: AbortSignal,
 
 export const keptHeaders = (headers: Record<string, unknown>): Record<string, string> => Object.fromEntries(Object.entries(headers).filter(([name]) => !NOT_KEPT.includes(name)).slice(0, 50).map(([name, value]) => [name, String(value).slice(0, 500)]));
 
+/** A name keeps its first addresses, so that it cannot lead somewhere else a moment later. */
+export function resolveOnce(resolve: Resolve = resolveName): Resolve {
+  const known = new Map<string, Promise<string[]>>();
+  return (name, signal) => {
+    const found = known.get(name) ?? resolve(name, signal);
+    known.set(name, found);
+    found.catch(() => known.delete(name));
+    return found;
+  };
+}
+
 /** Every address of a name that may be opened. It throws if there is none. */
-export async function checkedAddresses(host: string, port: number, guard: Guard, signal: AbortSignal, resolve: Resolve = resolveName): Promise<string[]> {
+export async function checkedAddresses(host: string, port: number, guard: Guard, signal: AbortSignal, resolve: Resolve = resolveName, isOrdered = true): Promise<string[]> {
   const all = isIP(host) ? [host] : await resolve(host, signal);
-  const checked = all.filter((address) => guard(address, port)).slice(0, MAX_ADDRESSES);
+  const checked = all.filter((address) => guard(address, port, isOrdered)).slice(0, MAX_ADDRESSES);
   if (checked.length === 0) throw new FetchError('ADDRESS_REFUSED', 'This address is not on the public internet, so it is not opened');
   return checked;
 }
@@ -173,14 +186,14 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
   try {
     let url = checkedUrl(order.url, undefined, 'ADDRESS_REFUSED');
     let method: FetchMethod = order.method;
-    const firstOrigin = url.origin;
+    const [firstOrigin, firstHost, resolveSame] = [url.origin, url.hostname, resolveOnce(resolve)];
     let secrets = order.headers;
     let body = order.body;
     for (;;) {
       step = 'NAME';
       const host = url.hostname.replace(/^\[|\]$/g, '');
       const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
-      const checked = isIP(host) ? await checkedAddresses(host, port, guard, signal) : await timed('name', checkedAddresses(host, port, guard, signal, resolve));
+      const checked = isIP(host) ? await checkedAddresses(host, port, guard, signal, resolveSame, url.hostname === firstHost) : await timed('name', checkedAddresses(host, port, guard, signal, resolveSame, url.hostname === firstHost));
 
       step = 'CONNECT';
       answer.address = checked[0]!;
@@ -220,12 +233,12 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
       Object.assign(answer, { size: content.length, isCut, found: order.find.map((part) => text.includes(part)), text: text.slice(0, order.keepBytes) });
       const contentType = response.headers['content-type'] ?? 'text/html';
       if (order.read && /^\s*(text\/(html|plain)|application\/xhtml\+xml)/i.test(contentType)) {
-        answer.page = await readInThread({ body: content, contentType, base: url.href, order: order.read }).catch((error: Error) => { throw new FetchError('BAD_ANSWER', error.message); });
+        answer.page = await readInThread({ body: content, contentType, base: url.href, order: order.read }, signal).catch((error: Error) => { signal.throwIfAborted(); throw new FetchError('BAD_ANSWER', error.message); });
       }
       if (order.extract && status >= 200 && status <= 299) {
         const job = { body: content, contentType: response.headers['content-type'] ?? '', base: url.href };
         if (isCut) answer.extractProblem = `It is larger than ${Math.floor(order.maxBytes / 1024 / 1024)} MB`;
-        else await extractInThread(job, order.extract).then((extract) => { answer.extract = extract; }, (error: Error) => { answer.extractProblem = error.message; });
+        else await extractInThread(job, order.extract, signal).then((extract) => { answer.extract = extract; }, (error: Error) => { signal.throwIfAborted(); answer.extractProblem = error.message; });
       }
       break;
     }

@@ -1,4 +1,4 @@
-import { chromium, type Browser, type CDPSession, type Page } from 'playwright-core';
+import { chromium, type Browser, type CDPSession, type Locator, type Page } from 'playwright-core';
 import { systemEnv } from '@/libs/env.fetcher';
 import { logger } from '@/libs/logger';
 import { checkedUrl, failureOf, FetchError, keptHeaders } from '@/modules/fetcher/fetcher.fetch';
@@ -9,6 +9,17 @@ import { browserPid, descendantsOf, killAll, memoryOf } from './browser.memory';
 import { printOf } from './browser.print';
 import { hostOf, startProxy } from './browser.proxy';
 import { BrowserOrderSchema, PAGE_SECONDS, PICTURE_HEIGHT, PICTURE_WIDTH, type BrowserOrder } from './browser.types';
+
+/** A part of the page, but not more of it than of a whole page: how large it is, the page itself says. */
+async function pictureOf(page: Page, region: Locator): Promise<Buffer | null> {
+  await region.scrollIntoViewIfNeeded({ timeout: SHOT_MS });
+  const box = await region.boundingBox({ timeout: SHOT_MS });
+  if (!box || box.width < 1 || box.height < 1) return null;
+  const scrolled: unknown = await page.evaluate(() => [window.scrollX, window.scrollY]);
+  const [left, top] = (Array.isArray(scrolled) ? scrolled : []).map((value) => (Number.isFinite(value) ? Number(value) : 0));
+  const clip = { x: Math.max(0, box.x + (left ?? 0)), y: Math.max(0, box.y + (top ?? 0)), width: Math.min(box.width, WIDTH), height: Math.min(box.height, MOST_HEIGHT) };
+  return page.screenshot({ fullPage: true, clip, animations: 'disabled', scale: 'css', timeout: SHOT_MS });
+}
 
 export type BrowserMeans = { path: string; proxyPort: number; memoryMb: number; seconds?: number };
 
@@ -73,7 +84,7 @@ export async function openPage(input: BrowserOrder, guard: Guard, stopped: Abort
   let proxy: Awaited<ReturnType<typeof startProxy>> | undefined;
   try {
     checkedUrl(order.url, undefined, 'ADDRESS_REFUSED');
-    proxy = await startProxy(guard, proxyPort, signal);
+    proxy = await startProxy(guard, proxyPort, signal, hostOf(order.url));
     const { port, username, password, problems, addresses } = proxy;
     browser = await chromium.launch({ executablePath: path, chromiumSandbox: true, proxy: { server: `http://127.0.0.1:${port}`, username, password }, args: ARGS, env: systemEnv(), handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, timeout: seconds * 1000 });
     const root = await browserPid();
@@ -129,7 +140,7 @@ export async function openPage(input: BrowserOrder, guard: Guard, stopped: Abort
       Object.assign(answer, { url: page.url(), redirects, status: response.status(), headers: keptHeaders(await response.allHeaders()), text: html.slice(0, 2_048), size: Buffer.byteLength(html), address: addresses.get(hostOf(page.url())) ?? null });
       const text = await readInThread({ body: Buffer.from(html), contentType: 'text/html; charset=utf-8', base: page.url(), order: order.read }).catch((error: Error) => { throw new FetchError('BAD_ANSWER', error.message); });
       const region = order.region ? page.locator(`css=${order.region}`).first() : null;
-      const picture = region && await region.screenshot({ animations: 'disabled', scale: 'css', timeout: SHOT_MS }).catch(() => null);
+      const picture = region && await pictureOf(page, region).catch(() => null);
       if (picture) answer.print = printOf(picture);
       answer.page = { ...text, isMissing: text.isMissing || !isThere || (region !== null && !picture) };
       const shot = await page.screenshot({ type: 'jpeg', quality: 50, fullPage: true, clip: { x: 0, y: 0, width: WIDTH, height: MOST_HEIGHT }, animations: 'disabled', scale: 'css', timeout: SHOT_MS }).catch(() => null);

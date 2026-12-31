@@ -27,8 +27,8 @@ export function ChannelDialog({ channel, onClose, onSaved }: { channel: ChannelR
   const submit = handleSubmit(async (values) => {
     setFailure(null);
     try {
-      if (channel) await axiosInstance.put(`/channels/${channel.channelId}`, values);
-      onSaved(channel ? null : (await axiosInstance.post<{ secret: string | null }>('/channels', values)).data.secret);
+      const { data } = await (channel ? axiosInstance.put<{ secret: string | null }>(`/channels/${channel.channelId}`, values) : axiosInstance.post<{ secret: string | null }>('/channels', values));
+      onSaved(data.secret);
     } catch (problem) {
       setFailure(errorMessage(problem));
     }

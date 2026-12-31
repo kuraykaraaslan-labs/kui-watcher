@@ -2,13 +2,14 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '@/libs/app-error';
 import { decryptSecret, encryptSecret } from '@/libs/crypto';
+import { storable } from '@/libs/storable';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { isUniqueViolation } from '@/libs/typeorm/errors';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
 import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
 import { Host } from '@/modules/host/entities/Host';
 import HostService from '@/modules/host/host.service';
-import { isMachine, machinesOf, type Ask } from './cloud.read';
+import { machineOf, machinesOf, type Ask } from './cloud.read';
 import { PROVIDERS, type CloudInput, type CloudProvider, type CloudRow } from './cloud.types';
 import { CloudAccount } from './entities/CloudAccount';
 
@@ -32,7 +33,7 @@ export function asker(provider: CloudProvider, token: string, carry: typeof fetc
       if (answer.status === 401 || answer.status === 403) throw new Error(`${PROVIDERS[provider].name} refuses the token for ${name}`);
       if (answer.status !== 200) throw new Error(`${PROVIDERS[provider].name} answered with ${answer.status}`);
       let body: Page;
-      try { body = JSON.parse(answer.text) as Page; } catch { throw new Error('The answer is not readable'); }
+      try { body = storable(JSON.parse(answer.text) as Page); } catch { throw new Error('The answer is not readable'); }
       if (!Array.isArray(body[name])) throw new Error('The answer is not as expected');
       found.push(...body[name] as unknown[]);
       if (!body.links?.pages?.next && !body.meta?.pagination?.next_page) return found;
@@ -74,7 +75,7 @@ export default class CloudService {
         const machines = await machinesOf(provider, asker(provider, decryptSecret(token, contextOf(cloudAccountId)), carry));
         const found: string[] = [];
         for (const { hostId, name, about, address } of await (await systemRepository(Host)).find()) {
-          const machine = machines.find((one) => isMachine(one, [...(about?.addresses ?? []), ...(address ? [address] : [])]));
+          const machine = machineOf(machines, address, about?.addresses ?? []);
           if (!machine) continue;
           found.push(name);
           await HostService.keepFound(hostId, 'CLOUD', Object.fromEntries((machine.rules.length > 0 ? machine.rules : [NO_FIREWALL]).map((rule) => [rule, ''])), now);

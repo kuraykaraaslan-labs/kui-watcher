@@ -1,12 +1,16 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import { In } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { hashToken, randomToken } from '@/libs/crypto';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { isUniqueViolation } from '@/libs/typeorm/errors';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
 import AuthMessages from '@/modules/auth/auth.messages';
-import { refusalFor, type ApiKeyInput, type ApiKeyRow } from './api_key.types';
+import { KEYS_FOR_DAYS, ONLY_LOOKS, TARGET, refusalFor, type ApiKeyInput, type ApiKeyRow } from './api_key.types';
+import { SsoRole } from '@/modules/sso/entities/SsoRole';
+import type { User } from '@/modules/user/entities/User';
+import { Watch } from '@/modules/watch/entities/Watch';
 import { ApiKey } from './entities/ApiKey';
 
 const MESSAGES = {
@@ -16,6 +20,8 @@ const MESSAGES = {
 /** The beginning lets programs that look for lost secrets find one. */
 const PREFIX = 'kw_';
 const NOTE_EVERY_MS = 60_000;
+/** The other site tells nobody when it takes a role away, so its answer counts for this long. */
+const KEYS_FOR_MS = KEYS_FOR_DAYS * 24 * 60 * 60_000;
 
 export default class ApiKeyService {
   static async list(): Promise<ApiKeyRow[]> {
@@ -33,6 +39,19 @@ export default class ApiKeyService {
     return { apiKeyId, key };
   }
 
+  /** What an agent told of its server is for persons, and its watches do not come back by themselves. */
+  private static async refuseServers(method: string, path: string): Promise<void> {
+    const [, kind, id] = TARGET.exec(path) ?? [];
+    if (!id || (kind === 'sites' && method !== 'DELETE')) return;
+    if (await (await systemRepository(Watch)).existsBy({ watchKind: 'HOST', ...(kind === 'sites' ? { siteId: id } : { watchId: id }) })) throw new AppError(MESSAGES.NOT_FOR_KEYS, 403);
+  }
+
+  private static async mayStill({ ssoIssuer, ssoRoles, ssoSeenAt }: User, now: Date): Promise<boolean> {
+    if (!ssoIssuer) return true;
+    if (!ssoRoles || !ssoSeenAt || now.getTime() - ssoSeenAt.getTime() > KEYS_FOR_MS) return false;
+    return (await systemRepository(SsoRole)).existsBy({ isAccepted: true, name: In(ssoRoles) });
+  }
+
   static async remove(apiKeyId: string, userId: string): Promise<void> {
     await (await systemDataSource()).transaction(async (manager) => {
       const row = await manager.findOneBy(ApiKey, { apiKeyId });
@@ -42,14 +61,16 @@ export default class ApiKeyService {
     });
   }
 
-  /** Who made the key must still be an administrator. */
+  /** Who made the key must still be allowed in: an administrator here and, for an account of the other site, with an accepted role at a sign-in not long ago. */
   static async authenticate(header: string, method: string, path: string, now = new Date()): Promise<ApiKey> {
     const key = /^Bearer (kw_[\w-]{43})$/.exec(header)?.[1];
     const keys = await systemRepository(ApiKey);
     const row = key ? await keys.findOne({ where: { keyHash: hashToken(key) }, relations: { user: true } }) : null;
-    if (!row || row.user.userStatus !== 'ACTIVE' || row.user.userRole !== 'ADMIN') throw new AppError(AuthMessages.UNAUTHORIZED, 401);
+    if (!row || row.user.userStatus !== 'ACTIVE' || row.user.userRole !== 'ADMIN' || !await this.mayStill(row.user, now)) throw new AppError(AuthMessages.UNAUTHORIZED, 401);
     const refusal = refusalFor(row.scope, method, path);
     if (refusal) throw new AppError(MESSAGES[refusal], 403);
+    await this.refuseServers(method, path);
+    if (!['GET', 'HEAD'].includes(method) && !ONLY_LOOKS.test(path)) await AuditLogService.record({ userId: row.userId, action: 'API_KEY_USED', target: row.name, detail: `${method} ${path}`.slice(0, 500) });
     if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > NOTE_EVERY_MS) await keys.update({ apiKeyId: row.apiKeyId }, { lastUsedAt: now });
     return row;
   }

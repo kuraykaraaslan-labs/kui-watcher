@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
+import { unhidden } from '@/libs/hide';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
@@ -55,7 +56,7 @@ export default class SourceService {
     const isAllowed = input.watchKind === 'RELEASE' || await robots.allows(url);
     const nothing = { problem: null, isAllowed, title: '', lines: [], total: null, wanted: null, number: null };
     if (settings.respectRobots && !isAllowed) return { ...nothing, problem: { title: REASONS.ROBOTS, detail: PageMessages.ROBOTS } };
-    const { verdict, seen } = await lookAt(input.watchKind, url, settings, null, ask);
+    const { verdict, seen } = await lookAt(input.watchKind, url, settings, null, ask, settings.respectRobots ? (one) => robots.allows(one) : undefined);
     if (!seen) return { ...nothing, problem: { title: REASONS[verdict.reason ?? 'BAD_ANSWER'], detail: verdict.detail ?? '' } };
     switch (seen.kind) {
       case 'ENTRIES': {
@@ -95,7 +96,7 @@ export default class SourceService {
     await WatchService.edit(watchId, async (watch, manager) => {
       if (!watch.source || watch.watchKind !== input.watchKind) throw new AppError(WatchMessages.WRONG_KIND, 409);
       const [rhythm, source] = [rhythmOf(input), settingsOf(input)];
-      const url = urlOf(input, source);
+      const url = unhidden(urlOf(input, source), watch.url);
       const reading = ({ path, selector, decimal }: SourceSettings): string => JSON.stringify([path, selector, decimal]);
       const isElsewhere = watch.url !== url || reading(watch.source) !== reading(source);
       await manager.update(Watch, { watchId }, {

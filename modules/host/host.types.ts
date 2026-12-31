@@ -6,7 +6,15 @@ const time = z.iso.datetime();
 /** A name, and what it is: a port and its program, a rule. Text of another machine. */
 export const LinesSchema = z.record(words(500), words(300)).refine((lines) => Object.keys(lines).length <= 3_000, 'Too many lines');
 export type Lines = z.output<typeof LinesSchema>;
-const Values = z.record(words(300), z.number()).refine((values) => Object.keys(values).length <= 1_000, 'Too many values');
+/** Larger ones would end the calculations of the database. No size in bytes comes near it. */
+const MOST = 1e15;
+const amountOf = z.number().transform((value) => Math.max(-MOST, Math.min(MOST, value)));
+/** Each disk is asked for its past, so there may be only so many. */
+const MOST_DISKS = 64;
+const Values = z.record(words(300), amountOf).refine((values) => Object.keys(values).length <= 1_000, 'Too many values').transform((values) => {
+  const seen: Record<string, number> = {};
+  return Object.fromEntries(Object.entries(values).filter(([key]) => { const [group] = key.split(':', 1); return !['disk', 'inode'].includes(group!) || (seen[group!] = (seen[group!] ?? 0) + 1) <= MOST_DISKS; }));
+});
 
 /** A service as the agent sees it. `problem`: why it does not do its work. Everything here is text of another machine. */
 export const HostItemSchema = z.object({ kind: words(30), name: words(120), problem: words(300).nullable(), values: Values, info: z.record(words(50), words(200)).default({}) });
@@ -25,7 +33,7 @@ export const HostReportSchema = z.object({
   values: Values,
   items: z.array(HostItemSchema).max(1_000).optional(),
   /** By name: the state, how often it was started again by itself, and its memory in MB. */
-  units: z.record(words(200), z.tuple([words(30), z.number(), z.number().nullable()])).default({}),
+  units: z.record(words(200), z.tuple([words(30), amountOf, amountOf.nullable()])).default({}),
   lateTimers: z.array(words(200)).max(200).default([]),
   hardware: z.array(words(300)).max(50).nullable().default(null),
   restartSince: time.nullable().default(null),

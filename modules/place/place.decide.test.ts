@@ -17,6 +17,11 @@ it('one place that sees the failure too is enough', () => {
   expect(say([look(30, 'FAILED')])).toBe('SAME');
   expect(say([look(5, null), look(20, 'FAILED')])).toBe('SAME');
 });
+it('a place that says it is well does not outvote one that sees the failure in the same round', () => {
+  expect(say([look(10, 'OK'), look(10, 'FAILED')])).toBe('SAME');
+  expect(say([look(10, 'FAILED'), look(10, 'OK')])).toBe('SAME');
+  expect(say([look(10, 'NOT_MEASURED'), look(10, 'FAILED')])).toBe('SAME');
+});
 it('that it is well there counts only for a short time', () => {
   expect(say([look(10, 'OK')])).toBe('ONLY_HERE');
   expect(say([look(10, 'SLOW')])).toBe('ONLY_HERE');

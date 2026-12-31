@@ -8,6 +8,7 @@ import * as start from '@/app/api/auth/sso/route';
 import * as roles from '@/app/api/sso-roles/route';
 import * as role from '@/app/api/sso-roles/[name]/route';
 import { systemRepository } from '@/libs/typeorm';
+import ApiKeyService from '@/modules/api_key/api_key.service';
 import { AuditLog } from '@/modules/audit_log/entities/AuditLog';
 import { SsoRole } from '@/modules/sso/entities/SsoRole';
 import { SSO_LOGOUT_EVENT } from '@/modules/sso/sso.types';
@@ -46,7 +47,7 @@ const users = async () => (await systemRepository(User)).find();
 
 beforeAll(() => sso.start());
 afterAll(() => sso.stop());
-beforeEach(async () => { await (await systemRepository(SsoRole)).insert({ name: 'administrators', isAccepted: true }); sso.person = { ...PERSON }; sso.forge = () => ({}); });
+beforeEach(async () => { (globalThis as { ssoEnded?: Map<string, number> }).ssoEnded?.clear(); await (await systemRepository(SsoRole)).insert({ name: 'administrators', isAccepted: true }); sso.person = { ...PERSON }; sso.forge = () => ({}); });
 
 describe('signing in through the other site', () => {
   it('makes an account the first time and knows it afterwards, also under another name', async () => {
@@ -217,7 +218,30 @@ describe('the end of a session', () => {
     expect((await refresh.POST(request('/', { method: 'POST', cookies: one.cookies }))).status).toBe(401);
   });
 
-  it('comes after a day, however busy it was', async () => {
+  it('comes for every session of a person when the message names only the person, also for a sign-in that is on its way', async () => {
+    const one = await signIn();
+    sso.person = { ...PERSON, sid: 'session-2' };
+    const two = await signIn();
+    sso.person = { ...PERSON, sub: 'person-2', sid: 'session-3' };
+    const other = await signIn();
+    const end = (claims: object) => tell(sso.sign({ ...claims, events: { [SSO_LOGOUT_EVENT]: {} } }, undefined, { typ: 'logout+jwt' }));
+    expect((await end({})).status).toBe(400);
+    expect((await end({ sub: 'person-1' })).status).toBe(200);
+    expect(await Promise.all([one, two, other].map(({ cookies }) => statusOf(cookies)))).toEqual([401, 401, 200]);
+    // The message came before the session was made here.
+    sso.person = { ...PERSON, sub: 'person-3', sid: 'session-4' };
+    const { url, cookies } = await leave();
+    const answer = sso.agree(url);
+    await end({ sid: 'session-4' });
+    expect((await comeBack(answer, cookies)).headers.get('location')).toMatch(/EXPIRED$/);
+  });
+
+  it('is asked for with a short message only', async () => {
+    const long = await signOut.POST(request('/api/auth/sso/logout', { method: 'POST', body: `logout_token=${'x'.repeat(40_000)}` }));
+    expect(long.status).toBe(413);
+  });
+
+  it('comes after eight hours, however busy it was', async () => {
     let { cookies } = await signIn();
     cookies = setCookies(await refresh.POST(request('/', { method: 'POST', cookies })));
     expect(await statusOf(cookies)).toBe(200);
@@ -227,6 +251,26 @@ describe('the end of a session', () => {
       expect(await statusOf(cookies)).toBe(401);
     } finally { vi.useRealTimers(); }
   });
+});
+
+it('a key for programs ends with the role of the person who made it, and sleeps when they stay away', async () => {
+  await signIn();
+  const [user] = await users();
+  const { key } = await ApiKeyService.add({ name: 'Reader', scope: 'READ' }, user!.userId);
+  const opens = () => ApiKeyService.authenticate(`Bearer ${key}`, 'GET', '/api/watches').then(() => true, () => false);
+  expect(await opens()).toBe(true);
+  // The other site takes the role away and tells nobody; the next try to come in shows it.
+  sso.person = { ...PERSON, sid: 'session-2', roles: ['editor'] };
+  expect((await signIn()).where).toMatch(/\?sso=ROLE$/);
+  expect(await opens()).toBe(false);
+  sso.person = { ...PERSON, sid: 'session-3' };
+  const { cookies } = await signIn();
+  expect([await opens(), await statusOf(cookies)]).toEqual([true, 200]);
+  await (await systemRepository(User)).update({ userId: user!.userId }, { ssoSeenAt: new Date(Date.now() - 91 * 86_400_000) });
+  expect(await opens()).toBe(false);
+  await signIn();
+  await (await systemRepository(SsoRole)).update({ name: 'administrators' }, { isAccepted: false });
+  expect(await opens()).toBe(false);
 });
 
 it('fetches new keys when they were changed, but not for every token', async () => {

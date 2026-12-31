@@ -65,8 +65,15 @@ export function judgePage(answer: FetchAnswer, { parts, browser }: Pick<PageSett
 
 export const hashOf = (lines: string[]): string => createHash('sha256').update(lines.join('\n')).digest('hex');
 
+const SHARED_MS = 1_500;
 /** The lines that both looks have, in their order: what differs from look to look is not the page. */
-export const sharedLines = (a: string[], b: string[]): string[] => diffArrays(a, b).filter(({ added, removed }) => !added && !removed).flatMap(({ value }) => value);
+export function sharedLines(a: string[], b: string[]): string[] {
+  const parts = diffArrays(a, b, { timeout: SHARED_MS });
+  if (parts) return parts.filter(({ added, removed }) => !added && !removed).flatMap(({ value }) => value);
+  // Two long texts with little in common: then without a look at the order, which takes no time.
+  const present = new Set(b);
+  return a.filter((line) => present.has(line));
+}
 
 export const MOST_LOOKS = 3;
 

@@ -8,6 +8,8 @@ import type { Extract, ExtractOrder, FeedEntry } from './fetcher.types';
 /** Exact facts out of the answers of strangers: entries of a feed, addresses of a sitemap, one value, a file. Runs in the thread of ./fetcher.reader. */
 const MOST_ENTRIES = 1_000;
 const MOST_ADDRESSES = 50_000;
+/** Of all addresses together: short ones in the file can become long ones here. */
+const MOST_LETTERS = 10_000_000;
 const MOST_UNPACKED = 20 * 1024 * 1024;
 const MOST_LINES = 20_000;
 const MOST_PAGES = 300;
@@ -65,7 +67,18 @@ function sitemapOf(body: Uint8Array, contentType: string, base: string): Extract
   }
   const text = xmlText(file, contentType);
   const $ = load(text, { xml: true });
-  const locations = (of: string): string[] => [...new Set($(of).get().slice(0, MOST_ADDRESSES).map((node) => absolute($(node).children('loc').first().text(), base)).filter(Boolean))];
+  const locations = (of: string): string[] => {
+    const found = new Set<string>();
+    let letters = 0;
+    for (const node of $(of).get().slice(0, MOST_ADDRESSES)) {
+      const address = absolute($(node).children('loc').first().text(), base);
+      if (!address || found.has(address)) continue;
+      letters += address.length;
+      if (letters > MOST_LETTERS) throw new ExtractError('The addresses in the sitemap are too long');
+      found.add(address);
+    }
+    return [...found];
+  };
   if ($('sitemapindex').length > 0) return { kind: 'SITEMAP', urls: [], maps: locations('sitemapindex > sitemap') };
   if ($('urlset').length > 0) return { kind: 'SITEMAP', urls: locations('urlset > url'), maps: [] };
   throw new ExtractError('This is not a sitemap');

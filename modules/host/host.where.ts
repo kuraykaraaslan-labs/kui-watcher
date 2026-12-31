@@ -2,10 +2,11 @@ import type { HostAbout } from './host.types';
 
 export type Placed = { hostId: string; address: string | null; about: HostAbout | null };
 
-/** Which of our servers has this address. If two have it, such as one of a container bridge, it says nothing. */
+/** Which of our servers has this address: the one that its reports come from, then what servers say about themselves. If two have it, such as one of a container bridge, it says nothing. */
 export function hostAt(address: string | null, hosts: Placed[]): string | null {
   if (!address) return null;
-  const found = hosts.filter((host) => host.address === address || host.about?.addresses.includes(address));
+  const seen = hosts.filter((host) => host.address === address);
+  const found = seen.length > 0 ? seen : hosts.filter((host) => host.about?.addresses.includes(address));
   return found.length === 1 ? found[0]!.hostId : null;
 }
 

@@ -2,6 +2,7 @@ import 'server-only';
 import 'reflect-metadata';
 import { DataSource, type EntityTarget, type ObjectLiteral, type Repository } from 'typeorm';
 import { serverEnv } from '@/libs/env.server';
+import { storable } from '@/libs/storable';
 import { ApiKey } from '@/modules/api_key/entities/ApiKey';
 import { AuditLog } from '@/modules/audit_log/entities/AuditLog';
 import { Channel } from '@/modules/channel/entities/Channel';
@@ -46,7 +47,7 @@ export function createSystemDataSource(migrations: string[] = []): DataSource {
   if (new Set(ENTITIES.map(({ name }) => name)).size !== ENTITIES.length) {
     throw new Error('The build has shortened the names of the entity classes; server minification must stay off');
   }
-  return new DataSource({
+  const source = new DataSource({
     type: 'postgres',
     url: serverEnv().DATABASE_URL,
     entities: ENTITIES,
@@ -58,6 +59,10 @@ export function createSystemDataSource(migrations: string[] = []): DataSource {
     logging: ['error'],
     extra: { max: 5, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 10_000 },
   });
+  // JSON columns refuse NUL and half characters, and text of others is cut in many places. One such letter must not undo a whole transaction.
+  const prepare = source.driver.preparePersistentValue.bind(source.driver);
+  source.driver.preparePersistentValue = (value, column) => prepare(column.type === 'jsonb' ? storable<unknown>(value) : value, column);
+  return source;
 }
 
 let ready: Promise<DataSource> | undefined;

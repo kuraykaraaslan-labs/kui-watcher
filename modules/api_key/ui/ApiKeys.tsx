@@ -42,7 +42,7 @@ export function ApiKeys() {
           <DescriptionList columns={1} layout="stacked" items={[{ label: 'Key', value: <code className="text-xs break-all">{fresh.key}</code>, copyValue: fresh.key }, { label: 'Example', value: <code className="text-xs break-all">{example}</code>, copyValue: example }]} />
         </Card>
       )}
-      <Card title="Keys" subtitle="A key opens sites, watches, incidents, changes and maintenance. It never opens these settings, and never shows the values of headers.">
+      <Card title="Keys" subtitle="A key opens sites, watches, incidents, changes and maintenance. It never opens these settings, never shows the values of headers or what stands behind the question mark of an address, and sleeps when who made it has not signed in for 90 days.">
         <DataTable<ApiKeyRow> mode="static" searchable={false} columns={COLUMNS} rows={data.items} caption="Keys for programs" rowId={({ apiKeyId }) => apiKeyId} emptyMessage="None" rowActionsLabel={({ name }) => `Actions for ${name}`} rowActions={[{ id: 'delete', label: 'Delete', destructive: true, onClick: (row) => setRemoved(row) }]} />
       </Card>
       <Card title="New key">

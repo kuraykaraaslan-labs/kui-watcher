@@ -22,16 +22,19 @@ function openThread(): Worker {
   return thread = worker;
 }
 
-function work(job: ReadJob | ExtractJob): Promise<unknown> {
+function work(job: ReadJob | ExtractJob, stopped?: AbortSignal): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const worker = openThread();
     const close = (): void => {
       clearTimeout(timer);
+      stopped?.removeEventListener('abort', stop);
       worker.removeAllListeners('message').removeAllListeners('error').removeAllListeners('exit');
       // An error that comes after the end must not end this process.
       worker.on('error', () => undefined);
     };
     const giveUp = (reason: string): void => { close(); thread = null; void worker.terminate(); reject(new Error(reason)); };
+    const stop = (): void => giveUp('Reading the page took too long');
+    stopped?.addEventListener('abort', stop, { once: true });
     let timer = setTimeout(() => giveUp('The reader did not start in time'), LOAD_MS);
     worker.on('message', (answer: Answer) => {
       clearTimeout(timer);
@@ -46,10 +49,11 @@ function work(job: ReadJob | ExtractJob): Promise<unknown> {
 }
 
 /** One page after another. A page that takes too long costs the thread, not the process. */
-function inTurn(job: ReadJob | ExtractJob): Promise<unknown> {
-  const result = last.then(() => work(job));
+function inTurn(job: ReadJob | ExtractJob, stopped?: AbortSignal): Promise<unknown> {
+  // Nobody waits any more for one whose time is over, so it does not hold up the others.
+  const result = last.then(() => { stopped?.throwIfAborted(); return work(job, stopped); });
   last = result.catch(() => undefined);
   return result;
 }
-export const readInThread = (job: ReadJob): Promise<PageText> => inTurn(job) as Promise<PageText>;
-export const extractInThread = (job: Body, extract: ExtractOrder): Promise<Extract> => inTurn({ ...job, extract }) as Promise<Extract>;
+export const readInThread = (job: ReadJob, stopped?: AbortSignal): Promise<PageText> => inTurn(job, stopped) as Promise<PageText>;
+export const extractInThread = (job: Body, extract: ExtractOrder, stopped?: AbortSignal): Promise<Extract> => inTurn({ ...job, extract }, stopped) as Promise<Extract>;

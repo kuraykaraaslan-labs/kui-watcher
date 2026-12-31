@@ -1,5 +1,6 @@
 import 'server-only';
 import { In, LessThanOrEqual, MoreThan, Not } from 'typeorm';
+import { serverEnv } from '@/libs/env.server';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { takes } from './channel.orders';
@@ -8,6 +9,7 @@ import { sendTo } from './channel.send';
 import ChannelService, { targetOf } from './channel.service';
 import { Channel } from './entities/Channel';
 import { Delivery } from './entities/Delivery';
+import { IncidentWatch } from '@/modules/incident/entities/IncidentWatch';
 
 /** After the 1st, 2nd ... failure. Together about five hours, so that a mail server that is away for a while loses nothing. */
 const WAIT_SECONDS = [5, 15, 60, 300, 900, 1_800, 3_600, 3_600, 7_200];
@@ -104,9 +106,19 @@ export class DeliveryKeeper {
     return (await systemDataSource()).transaction(async (manager) => {
       await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`message:${messageId}`]);
       const has = (await manager.findBy(Delivery, { messageId })).map(({ channelId }) => channelId);
-      const rest = (await manager.find(Channel, { where: { isActive: true, channelId: Not(In(has)) }, order: { position: 'ASC', name: 'ASC' } })).filter(({ channelKind }) => takes(channelKind, message.kind));
-      const next = rest.find(({ position }) => position >= failed.position) ?? rest[0];
+      const others = (await manager.find(Channel, { where: { isActive: true, channelId: Not(In(has)) }, order: { position: 'ASC', name: 'ASC' } })).filter(({ channelKind }) => takes(channelKind, message.kind));
+      // One with tags is for somebody who may not hear of everything. Of what it is not for it only says that there is something, and only if nobody else is left.
+      const watchIds = incidentId ? (await manager.findBy(IncidentWatch, { incidentId })).flatMap(({ watchId }) => watchId ?? []) : [];
+      const meant = new Set((await ChannelService.forWatches(manager, watchIds)).map(({ channel }) => channel.channelId));
+      const rest = others.filter(({ channelId, tags }) => tags.length === 0 || meant.has(channelId));
+      const after = (channels: Channel[]): Channel | undefined => channels.find(({ position }) => position >= failed.position) ?? channels[0];
+      const next = after(rest) ?? after(others);
       if (!next) return false;
+      if (!rest.includes(next)) {
+        const { PANEL_URL } = serverEnv();
+        await ChannelService.queue(manager, [next], { kind: message.kind, subject: `A message through "${failed.name}" could not be sent`, text: `What it says is in the panel: ${PANEL_URL}\n\nThis came through "${next.name}", because "${failed.name}" does not work.\n`, data: {} }, incidentId, new Date(), messageId, true);
+        return true;
+      }
       const text = `${message.text}\nThis came through "${next.name}", because "${failed.name}" does not work: ${error}\n`;
       await ChannelService.queue(manager, [next], { ...message, text }, incidentId, new Date(), messageId, true);
       return true;

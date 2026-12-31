@@ -1,5 +1,6 @@
 import 'server-only';
 import type { EntityManager } from 'typeorm';
+import { storable } from '@/libs/storable';
 import { MAX_FILE_BYTES, type FetchAnswer, type FetchOrder } from '@/modules/fetcher/fetcher.types';
 import { PageSnapshot } from '@/modules/page/entities/PageSnapshot';
 import { excerptOf, failed, FINE, hashOf, judgePage, refusalOf } from '@/modules/page/page.decide';
@@ -21,6 +22,9 @@ export type Seen =
 export type Look = { answer: FetchAnswer; verdict: Verdict; seen: Seen | null };
 
 const MOST_MAPS = 100;
+/** Of all of them together, because all are kept and compared at once. */
+const MOST_ADDRESSES = 100_000;
+const MOST_LETTERS = 10_000_000;
 /** All the sitemaps of a site together. */
 export const MAPS_MS = 90_000;
 const MOST_KEYS = 10_000;
@@ -35,8 +39,15 @@ export function addressOf({ registry, project }: Pick<SourceSettings, 'registry'
 /** The version of an entry of GitHub stands at the end of its address; the title is free text. */
 const versionOf = ({ url, title }: Entry): string => { try { return decodeURIComponent(url.split('/').at(-1)!) || title; } catch { return title; } };
 
-/** Asks, and says what stands there. The same for a check and for the preview. */
-export async function lookAt(kind: SourceKind, url: string, settings: SourceSettings, marks: Pick<PageMemory, 'etag' | 'lastModified'> | null, ask: Ask): Promise<Look> {
+/** With and without "www", and everything below: a list may not send us to other people. */
+function isItsOwn(map: string, index: string): boolean {
+  const [host, own] = [new URL(map).hostname, new URL(index).hostname.replace(/^www\./, '')];
+  return host === own || host.endsWith(`.${own}`);
+}
+
+/** Asks, and says what stands there. `mayOpen`: whether the robots.txt allows one more address.
+ * The same for a check and for the preview. */
+export async function lookAt(kind: SourceKind, url: string, settings: SourceSettings, marks: Pick<PageMemory, 'etag' | 'lastModified'> | null, ask: Ask, mayOpen: (url: string) => Promise<boolean> = async () => true): Promise<Look> {
   const headers = { ...(marks?.etag ? { 'If-None-Match': marks.etag } : {}), ...(marks?.lastModified ? { 'If-Modified-Since': marks.lastModified } : {}) };
   const { path, selector, decimal, registry, project } = settings;
   if (kind === 'VALUE' && !path) {
@@ -61,20 +72,24 @@ export async function lookAt(kind: SourceKind, url: string, settings: SourceSett
     case 'VALUE': {
       if (found.value === null) return { answer, verdict: failed('PART_MISSING', `There is nothing at ${isNpm ? 'latest' : path}`), seen: null };
       if (isNpm) return fine({ kind: 'ENTRIES', title: project, entries: [{ id: found.value, title: `${project} ${found.value}`, url: `https://www.npmjs.com/package/${project}/v/${found.value}`, text: '' }] });
-      return fine({ kind: 'VALUE', text: found.value, number: found.isNumber ? Number(found.value) : numberIn(found.value, decimal) });
+      return fine({ kind: 'VALUE', text: found.value, number: found.isNumber ? storable(Number(found.value)) : numberIn(found.value, decimal) });
     }
     case 'SITEMAP': {
       const urls = new Set(found.urls);
       const until = Date.now() + MAPS_MS;
       // Half of a list would look as if the other half had gone, so all of them are needed.
       if (found.maps.length > MOST_MAPS) return { answer, verdict: failed('NOT_A_PAGE', `It lists more than ${MOST_MAPS} other sitemaps. Watch the one that matters`), seen: null };
+      let letters = found.urls.join('').length;
       for (const map of found.maps) {
         if (Date.now() > until) return { answer, verdict: failed('TIMEOUT', `Its ${found.maps.length} sitemaps took more than ${MAPS_MS / 1000} seconds`), seen: null };
+        if (!isItsOwn(map, answer.url)) return { answer, verdict: failed('NOT_A_PAGE', `It lists a sitemap of another site: ${map}. Watch that one by itself`.slice(0, 500)), seen: null };
+        if (!await mayOpen(map)) return { answer, verdict: failed('ROBOTS', `The robots.txt does not allow ${map}`.slice(0, 500)), seen: null };
         const part = await ask({ ...order, headers: {}, url: map });
         const problem = refusalOf(part);
         if (problem) return { answer: part, verdict: { ...problem, detail: `${map}: ${problem.detail}`.slice(0, 500) }, seen: null };
         if (part.extract?.kind !== 'SITEMAP') return { answer: part, verdict: failed('NOT_A_PAGE', `${map}: ${part.extractProblem ?? 'not a sitemap'}`.slice(0, 500)), seen: null };
-        for (const one of part.extract.urls) urls.add(one);
+        for (const one of part.extract.urls) if (!urls.has(one)) { urls.add(one); letters += one.length; }
+        if (urls.size > MOST_ADDRESSES || letters > MOST_LETTERS) return { answer, verdict: failed('NOT_A_PAGE', `Together its sitemaps list more than ${MOST_ADDRESSES} addresses, or very long ones. Watch the one that matters`), seen: null };
       }
       return fine({ kind: 'URLS', urls: [...urls].sort() });
     }

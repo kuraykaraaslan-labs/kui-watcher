@@ -36,6 +36,25 @@ it('learns what changes at every look: clocks, counters, dates, but not the rest
   expect(patternFor('one two', 'red blue')).toBeNull();
 });
 
+it('a learned pattern can be fitted to a line in one way only, so that no page can make it run for years', () => {
+  const line = (sign: string) => `abcd ${sign.repeat(30)}`;
+  const begin = Date.now();
+  expect(patternFor(line('!'), line('?'))).toBe('^abcd\\s+[^\\s]+$');
+  expect(patternFor('id a!b!c!d x', 'id e!f!g!h x')).toBe('^id\\s+[^\\s]+\\s+x$');
+  learnNoise([[line('!')], [line('?'), `${line('!')}${'!'.repeat(30)} x`]]);
+  const long = (word: string) => Array.from({ length: 20_000 }, (_, i) => `${word}${i} ${'a '.repeat(i % 40)}`);
+  learnNoise([long('x'), long('y')]);
+  expect(Date.now() - begin).toBeLessThan(6_000);
+});
+
+it('many long lines in another order take no longer than one', () => {
+  const words = (seed: number) => Array.from({ length: 100 }, (_, i) => Array.from({ length: 1_500 }, (__, j) => `w${((j * seed) % 1_499) + (j % 2 ? 0 : i * 2_000)}`).join(' '));
+  const begin = process.cpuUsage();
+  compare(words(7), words(11));
+  const { user, system } = process.cpuUsage(begin);
+  expect((user + system) / 1000).toBeLessThan(8_000);
+});
+
 it('a pattern that would never end is stopped, and a wrong one is named', () => {
   const begin = Date.now();
   expect(() => withoutNoise(['a'.repeat(40) + '!'], ['^(a+)+$'])).toThrow('takes too long');

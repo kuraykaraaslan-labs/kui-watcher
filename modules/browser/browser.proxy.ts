@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer, request, type IncomingMessage } from 'node:http';
 import { isIP, type AddressInfo, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
-import { checkedAddresses, connectTo, failureOf, NOT_ANSWERED } from '@/modules/fetcher/fetcher.fetch';
+import { checkedAddresses, connectTo, failureOf, NOT_ANSWERED, resolveOnce } from '@/modules/fetcher/fetcher.fetch';
 import type { Guard } from '@/modules/fetcher/fetcher.guard';
 import type { FetchAnswer } from '@/modules/fetcher/fetcher.types';
 
@@ -23,24 +23,29 @@ const bare = (host: string): string => host.replace(/^\[|\]$/g, '');
 
 /**
  * The only way of the browser to the outside. Like the fetcher, it resolves each name itself, checks every address, and connects to
- * exactly the checked one; the browser never sees another way. It lives as long as one page and lets in only who knows the password.
+ * exactly the checked one; the browser never sees another way. A name keeps the addresses that it had first, and only `ordered`, the host that
+ * the owner named, may be a private exception. It lives as long as one page and lets in only who knows the password.
  */
-export async function startProxy(guard: Guard, port: number, signal: AbortSignal): Promise<Proxy> {
+export async function startProxy(guard: Guard, port: number, signal: AbortSignal, ordered = ''): Promise<Proxy> {
   const [username, password] = ['page', randomBytes(24).toString('hex')];
   const expected = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
   const [problems, addresses, open] = [new Map(), new Map(), new Set<Duplex>()] as [Proxy['problems'], Proxy['addresses'], Set<Duplex>];
+  const resolve = resolveOnce();
   let bytes = 0;
+  const isSpent = (): boolean => bytes > MOST_BYTES;
+  const spend = (part: Buffer): void => { bytes += part.length; if (isSpent()) for (const each of open) each.destroy(); };
 
   const isKnown = ({ headers }: IncomingMessage): boolean => headers['proxy-authorization'] === expected;
   function count(socket: Duplex): void {
     open.add(socket);
     socket.on('error', () => undefined).once('close', () => open.delete(socket));
-    socket.on('data', (part: Buffer) => { bytes += part.length; if (bytes > MOST_BYTES) for (const each of open) each.destroy(); });
+    socket.on('data', spend);
   }
   async function reach(host: string, target: number): Promise<Socket> {
     let step: 'NAME' | 'CONNECT' = 'NAME';
     try {
-      const checked = await checkedAddresses(host, target, guard, signal);
+      if (isSpent()) throw new Error('The page has loaded too much');
+      const checked = await checkedAddresses(host, target, guard, signal, resolve, host.toLowerCase() === ordered);
       step = 'CONNECT';
       addresses.set(host, checked[0]!);
       const socket = await connectTo(checked, target, signal);
@@ -65,7 +70,7 @@ export async function startProxy(guard: Guard, port: number, signal: AbortSignal
       });
       call.once('error', () => response.destroy());
       response.once('close', () => socket.destroy());
-      incoming.pipe(call);
+      incoming.on('data', spend).pipe(call);
     }).catch(() => response.writeHead(502).end());
   });
   server.on('connect', (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
@@ -78,7 +83,7 @@ export async function startProxy(guard: Guard, port: number, signal: AbortSignal
       open.add(client);
       client.once('close', () => { open.delete(client); socket.destroy(); });
       socket.once('close', () => client.destroy());
-      client.on('data', (part: Buffer) => { bytes += part.length; });
+      client.on('data', spend);
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head.length > 0) socket.write(head);
       client.pipe(socket).pipe(client);

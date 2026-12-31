@@ -7,6 +7,7 @@ import ChannelService from '@/modules/channel/channel.service';
 import type { Message } from '@/modules/channel/channel.types';
 import { Channel } from '@/modules/channel/entities/Channel';
 import { Delivery } from '@/modules/channel/entities/Delivery';
+import { concerns } from '@/modules/maintenance/maintenance.window';
 import { Watch } from '@/modules/watch/entities/Watch';
 import { AgreedState } from './entities/AgreedState';
 import { Host } from './entities/Host';
@@ -47,14 +48,14 @@ export async function tellWeek(now = new Date()): Promise<void> {
     const watches = await manager.find(Watch, { where: { watchKind: 'HOST', isPaused: false }, order: { name: 'ASC' } });
     const failed: { hostId: string; name: string; n: number }[] = await manager.query(`SELECT w."hostId", w."name", count(*)::int AS n FROM "incident_watch" i JOIN "watch" w USING ("watchId") WHERE w."watchKind" = 'HOST' AND i."downSince" >= $1 GROUP BY 1, 2 ORDER BY 2`, [from]);
     const seen: { hostId: string; kind: string; n: number; fresh: number }[] = await manager.query(`SELECT "hostId", "kind", count(*)::int AS n, count(*) FILTER (WHERE "isNew")::int AS fresh FROM "event" WHERE "at" >= $1 GROUP BY 1, 2`, [from]);
-    const weeks: WeekOfHost[] = [];
+    const weeks: (WeekOfHost & { hostId: string })[] = [];
     for (const { hostId, name } of hosts) {
       const versions = await manager.find(AgreedState, { where: { hostId }, order: { agreedAt: 'DESC' }, select: { topic: true, agreedAt: true, agreedBy: true, note: true } });
       const agreed = versions.filter(({ agreedBy, agreedAt }) => agreedBy !== null && agreedAt >= from);
       const unseen = Object.keys(STATES).filter((topic) => versions.find((one) => one.topic === topic)?.agreedBy === null);
       const [logins, roots, starts] = ['LOGIN', 'ROOT', 'RESTART'].map((kind) => seen.find((row) => row.hostId === hostId && row.kind === kind));
       weeks.push({
-        name,
+        hostId, name,
         open: [
           ...watches.filter((watch) => watch.hostId === hostId && (watch.watchState === 'DOWN' || watch.watchState === 'SLOW')).map((watch) => `${oneLine(watch.name)}: ${watch.watchState === 'DOWN' ? 'in trouble' : 'needs attention'}`),
           ...(unseen.length > 0 ? [`found, and nobody has looked through it yet: ${unseen.map((topic) => STATES[topic]!.name).join(', ')}`] : []),
@@ -68,6 +69,11 @@ export async function tellWeek(now = new Date()): Promise<void> {
         ],
       });
     }
-    await ChannelService.queue(manager, channels, weekMessage(weeks, PANEL_URL), null, now);
+    // Each channel hears only of the servers it is for, as with every other message.
+    const tagsOf = await manager.find(Watch, { where: { watchKind: 'HOST' }, relations: { site: true } });
+    for (const channel of channels) {
+      const own = weeks.filter(({ hostId }) => channel.tags.length === 0 || tagsOf.some((watch) => watch.hostId === hostId && concerns(channel.tags, watch.site.tags))).map(({ name, open, news }) => ({ name, open, news }));
+      if (own.length > 0) await ChannelService.queue(manager, [channel], weekMessage(own, PANEL_URL), null, now);
+    }
   });
 }

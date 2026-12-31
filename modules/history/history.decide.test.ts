@@ -17,5 +17,6 @@ it('never rounds up to 100%', () => {
   expect([1, 0.9999999, 0.99954, 0.98765, 0, null].map(percent)).toEqual(['100%', '99.999%', '99.954%', '98.76%', '0.00%', '–']);
 });
 it('a table cannot carry a formula', () => {
+  expect(csv([['x;=1+1;', 'a; -2 b', 'a\n@x', 'a;b-c']])).toBe('x;\'=1+1;,a; \'-2 b,"a\n\'@x",a;b-c\r\n');
   expect(csv([['Name', 1, null], ['=1+1', 'a "b", c', '-x']])).toBe('Name,1,\r\n\'=1+1,"a ""b"", c",\'-x\r\n');
 });

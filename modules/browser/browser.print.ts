@@ -5,7 +5,12 @@ const CELLS = 48;
 /** Of 255. Letters are drawn a little differently from time to time. */
 const SAME_COLOUR = 8;
 
+/** As many as a picture of a page may have, with some room. */
+const MOST_PIXELS = 12_000_000;
+
 export function printOf(png: Buffer): string {
+  // Its size stands at the beginning, before anything is unpacked.
+  if (png.length < 24 || png.readUInt32BE(16) * png.readUInt32BE(20) > MOST_PIXELS) throw new Error('This picture is too large');
   const { width, height, data } = PNG.sync.read(png);
   const [sums, counts] = [new Float64Array(CELLS * CELLS * 3), new Uint32Array(CELLS * CELLS)];
   for (let y = 0; y < height; y++) {

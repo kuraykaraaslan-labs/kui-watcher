@@ -10,10 +10,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (refused) return refused;
 
   try {
-    await UserSessionNextService.authenticateAdminByRequest(request);
+    const { session } = await UserSessionNextService.authenticateAdminByRequest(request);
     const query = SearchDTO.safeParse(Object.fromEntries(request.nextUrl.searchParams));
     if (!query.success) return NextResponse.json({ message: query.error.issues }, { status: 400 });
-    return NextResponse.json({ items: await SearchService.find(query.data.q) });
+    return NextResponse.json({ items: await SearchService.find(query.data.q, session.userId) });
   } catch (error) {
     return errorResponse(error);
   }

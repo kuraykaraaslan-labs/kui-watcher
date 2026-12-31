@@ -7,6 +7,8 @@ import type { Health } from '@/modules/host/host.types';
 import type { MapPart, MapSite, MapView, PartGroup, Standing } from './map.types';
 
 const GROUP_OF: Record<string, PartGroup> = { nginx: 'web', caddy: 'web', container: 'containers', postgresql: 'databases', mysql: 'databases', redis: 'databases', backup: 'backups', docker: 'services', mail: 'services', wireguard: 'services', openvpn: 'services' };
+/** A server names its services itself, so also "constructor". */
+const groupOf = (kind: string): PartGroup | undefined => (Object.hasOwn(GROUP_OF, kind) ? GROUP_OF[kind] : undefined);
 /** The worst first. */
 const ORDER = ['DOWN', 'ONE_PLACE', 'SUSPECT', 'SLOW', 'NEW', 'UP'];
 
@@ -23,13 +25,13 @@ function partsOf({ latest }: KnownHost, watches: KnownWatch[]): Record<PartGroup
   const watched = new Map(watches.map((watch) => [watch.health!.topic, watch]));
   const put = (group: PartGroup, topic: string, title: string, problem: string | null): void => { const watch = watched.get(topic); parts[group].push({ name: title, watchId: watch?.watchId ?? null, standing: watch ? standingOf(watch) : null, problem }); };
   const items = latest?.items ?? [];
-  for (const item of items) if (GROUP_OF[item.kind]) put(GROUP_OF[item.kind]!, serviceTopic(item), item.kind === 'container' || item.kind === 'backup' ? item.name : titleOfTopic(serviceTopic(item)), item.problem);
+  for (const item of items) if (groupOf(item.kind)) put(groupOf(item.kind)!, serviceTopic(item), item.kind === 'container' || item.kind === 'backup' ? item.name : titleOfTopic(serviceTopic(item)), item.problem);
   const present = new Set(items.map(serviceTopic));
   // What is watched and gone still belongs there.
   for (const topic of watched.keys()) {
     const known = topicOf(topic);
     if (known?.kind === 'UNIT') put('services', topic, known.name, null);
-    else if (known?.kind === 'SERVICE' && GROUP_OF[known.service] && !present.has(topic)) put(GROUP_OF[known.service]!, topic, titleOfTopic(topic), null);
+    else if (known?.kind === 'SERVICE' && groupOf(known.service) && !present.has(topic)) put(groupOf(known.service)!, topic, titleOfTopic(topic), null);
   }
   for (const group of Object.values(parts)) byName(group);
   return parts;

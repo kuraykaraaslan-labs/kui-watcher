@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { errorResponse } from '@/libs/api-response';
+import { hideQueries } from '@/libs/hide';
 import { rateLimit } from '@/libs/rate-limit';
 import { ListChangesDTO } from '@/modules/page/page.dto';
 import PageService from '@/modules/page/page.service';
@@ -10,10 +11,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (refused) return refused;
 
   try {
-    await UserSessionNextService.authenticateAdminByRequest(request);
+    const { isKey } = await UserSessionNextService.authenticateAdminByRequest(request);
     const query = ListChangesDTO.safeParse(Object.fromEntries(request.nextUrl.searchParams));
     if (!query.success) return NextResponse.json({ message: query.error.issues }, { status: 400 });
-    return NextResponse.json(await PageService.list(query.data));
+    const changes = await PageService.list(query.data);
+    return NextResponse.json(isKey ? hideQueries(changes) : changes);
   } catch (error) {
     return errorResponse(error);
   }

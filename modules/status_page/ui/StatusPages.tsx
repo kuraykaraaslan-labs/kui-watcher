@@ -56,7 +56,7 @@ function StatusPageEditor({ page, watches, onDone }: { page: StatusPageRow | nul
             {fieldState.error?.message && <p role="alert" className="text-sm text-error">{fieldState.error.message}</p>}
           </fieldset>
         )} />
-        {toggle('showsAddresses', 'Link the addresses', 'Otherwise only the names above are shown')}
+        {toggle('showsAddresses', 'Link the addresses', 'Without what stands behind a question mark. Otherwise only the names above are shown')}
         {toggle('showsCauses', 'Show why something failed', 'In a few words like "Timeout"; never the details or your notes')}
         {toggle('isPublished', 'Published', 'Anybody who knows the address can read it. Search engines are asked to leave it out')}
         <div className="flex flex-wrap gap-3"><Button type="submit" loading={isSubmitting} disabled={isSubmitting}>Save</Button><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>

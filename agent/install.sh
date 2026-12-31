@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs the agent of kui-watcher on this server, or brings it up to date. As root:
 #
-#   curl -fsSL https://watcher.example.com/api/agent/install | bash -s -- https://watcher.example.com <token>
+#   curl -fsSL https://watcher.example.com/api/agent/install | bash -s -- https://watcher.example.com -    asks for the token
 #   curl -fsSL https://watcher.example.com/api/agent/install | bash -s -- https://watcher.example.com      a newer version, same token
 #   curl -fsSL https://watcher.example.com/api/agent/install | bash -s -- --remove
 #
@@ -27,6 +27,11 @@ if [ "${1:-}" = --remove ]; then
 fi
 
 PANEL=${1:-} TOKEN=${2:-}
+# Typed in and not a part of the command, so that it stands neither in the list of processes nor in the history of the shell.
+if [ "$TOKEN" = - ] || { [ -z "$TOKEN" ] && [ ! -e /etc/kui-watcher-agent/config.json ]; }; then
+  TOKEN=
+  { read -rsp 'Token of this server, as the panel shows it: ' TOKEN < /dev/tty && echo > /dev/tty; } 2>/dev/tty || fail 'there is no terminal to ask for the token'
+fi
 [[ $PANEL =~ ^https?://[A-Za-z0-9.:_-]+(/[A-Za-z0-9._/-]*)?$ ]] || fail 'the first word must be the address of the panel'
 PANEL=${PANEL%/}
 [ -z "$TOKEN" ] || [[ $TOKEN =~ ^[A-Za-z0-9_-]{43}$ ]] || fail 'the token must have 43 characters'

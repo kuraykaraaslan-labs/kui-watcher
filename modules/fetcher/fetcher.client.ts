@@ -2,10 +2,13 @@ import 'server-only';
 import { request } from 'node:http';
 import type { z } from 'zod';
 import { serverEnv } from '@/libs/env.server';
+import { storable } from '@/libs/storable';
 import { PAGE_SECONDS, MOST_WAITING, type BrowserOrder } from '@/modules/browser/browser.types';
 import { FETCH_SECONDS, FetchAnswerSchema, PortsAnswerSchema, ProbeAnswerSchema, type FetchAnswer, type FetchOrder, type PortsAnswer, type PortsOrder, type ProbeAnswer, type ProbeOrder } from './fetcher.types';
 
 const TIMEOUT_MS = 3_000;
+/** More than the longest list or file that it may give back. */
+const MOST_ANSWER_BYTES = 64_000_000;
 /** The fetcher ends by itself before this. */
 const FETCH_TIMEOUT_MS = (FETCH_SECONDS + 3) * 1000;
 /** With the time for those before it. */
@@ -33,12 +36,14 @@ function ask<T extends z.ZodType>(schema: T, socketPath: string, path: string, o
       agent: false, signal: stopped ? AbortSignal.any([stopped, timeout]) : timeout,
     }, (response) => {
       const parts: Buffer[] = [];
-      response.on('data', (part: Buffer) => parts.push(part));
+      let size = 0;
+      response.on('data', (part: Buffer) => { size += part.length; if (size > MOST_ANSWER_BYTES) response.destroy(new Error('The answer of the process is too long')); else parts.push(part); });
       response.once('error', reject);
       response.once('end', () => {
         try {
           if (response.statusCode !== 200) throw new Error(`The process answered with ${response.statusCode}`);
-          resolve(schema.parse(JSON.parse(Buffer.concat(parts).toString('utf8'))));
+          // Nearly all of it is text of strangers, and some of it is stored.
+          resolve(schema.parse(storable(JSON.parse(Buffer.concat(parts).toString('utf8')))));
         } catch (error) {
           reject(error as Error);
         }

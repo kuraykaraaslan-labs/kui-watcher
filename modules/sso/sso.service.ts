@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { MoreThan } from 'typeorm';
+import { MoreThan, type EntityManager } from 'typeorm';
 import { hashToken, randomToken } from '@/libs/crypto';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
@@ -18,6 +18,11 @@ import { SsoAttemptSchema, SsoClaimsSchema, SsoLogoutSchema, type SsoAttempt as 
 const SCOPE = 'openid profile roles';
 /** How long someone may take to sign in at the other site. */
 export const SSO_ATTEMPT_SECONDS = 900;
+
+/** Sessions and persons that ended there a short time ago, for a sign-in that is still on its way. On the process, as Next.js may load this file twice. */
+const ENDED_FOR_SECONDS = 600;
+const shared = globalThis as typeof globalThis & { ssoEnded?: Map<string, number> };
+const ended = (shared.ssoEnded ??= new Map());
 
 export type SsoResult = { tokens: TokenPair; next: string } | { failure: SsoFailure };
 
@@ -58,13 +63,36 @@ export default class SsoService {
       return { failure: 'FAILED' };
     }
     const name = claims.name || claims.username || claims.preferred_username || `Account on ${new URL(issuer).host}`;
-    if (!(await SsoRoleService.mayEnter(claims.roles))) return this.refuse('ROLE', name, claims.roles);
-    const user = await this.userOf(issuer, claims.sub, name);
-    if (!user) return this.refuse('DENIED', name);
+    await SsoRoleService.note(claims.roles);
+    const made = await this.enter(issuer, claims, name);
+    if (typeof made === 'string') return this.refuse(made, name, made === 'ROLE' ? claims.roles : []);
+    return { tokens: made, next: attempt.next };
+  }
 
-    const tokens = await UserSessionService.create(user.userId, { sessionId: claims.sid, roles: claims.roles });
-    await AuditLogService.record({ userId: user.userId, action: 'SIGN_IN', target: user.name, detail: `Through ${new URL(issuer).host}` });
-    return { tokens, next: attempt.next };
+  /** The role, the account and the session in one step, so that nothing is taken away in between. */
+  private static async enter(issuer: string, claims: SsoClaims, name: string): Promise<TokenPair | 'ROLE' | 'DENIED' | 'EXPIRED'> {
+    return (await systemDataSource()).transaction(async (manager) => {
+      const isAccepted = await SsoRoleService.mayEnter(manager, claims.roles);
+      const user = await this.userOf(manager, issuer, claims, name, isAccepted);
+      if (!isAccepted) return 'ROLE';
+      if (!user) return 'DENIED';
+      const tokens = await UserSessionService.create(user.userId, { sessionId: claims.sid, roles: claims.roles }, manager);
+      // The other site may have ended the session while we were at work here.
+      if (this.hasEnded(claims)) { await UserSessionService.revokeBySso({ sessionId: claims.sid }, manager); return 'EXPIRED'; }
+      await AuditLogService.record({ userId: user.userId, action: 'SIGN_IN', target: user.name, detail: `Through ${new URL(issuer).host}` }, manager);
+      return tokens;
+    });
+  }
+
+  private static hasEnded({ sid, sub, iat }: SsoClaims): boolean {
+    const at = ended.get(`person ${sub}`);
+    return ended.has(`session ${sid}`) || (at !== undefined && (iat ?? 0) <= at);
+  }
+
+  private static remember(what: string, at: number): void {
+    const now = Date.now() / 1000;
+    for (const [key, since] of ended) if (now - since > ENDED_FOR_SECONDS) ended.delete(key);
+    ended.set(what, at);
   }
 
   private static async take(id: string): Promise<SsoAttemptData | null> {
@@ -75,9 +103,11 @@ export default class SsoService {
 
   /** A message of the other site's server: someone signed out there, or lost access. */
   static async signedOut(token: string): Promise<void> {
-    const { sid } = SsoLogoutSchema.parse(await readToken(token, 'logout+jwt'));
-    for (const userId of await UserSessionService.revokeBySso(sid)) {
-      await AuditLogService.record({ userId, action: 'SIGN_OUT', target: userId, detail: `Signed out at ${new URL(requireSso().issuer).host}` });
+    const { sid, sub, iat = Date.now() / 1000 } = SsoLogoutSchema.parse(await readToken(token, 'logout+jwt'));
+    const { issuer } = requireSso();
+    this.remember(sid ? `session ${sid}` : `person ${sub!}`, iat);
+    for (const userId of await UserSessionService.revokeBySso(sid ? { sessionId: sid } : { issuer, subject: sub! })) {
+      await AuditLogService.record({ userId, action: 'SIGN_OUT', target: userId, detail: `Signed out at ${new URL(issuer).host}` });
     }
   }
 
@@ -86,16 +116,23 @@ export default class SsoService {
     return { failure };
   }
 
-  /** Known by issuer and subject, and made at the first sign-in. Null: this account was disabled here. */
-  private static async userOf(ssoIssuer: string, ssoSubject: string, name: string): Promise<User | null> {
-    return (await systemDataSource()).transaction(async (manager) => {
-      // Two tabs that sign in for the first time together must not make two accounts.
-      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sso:${ssoIssuer}`]);
-      const known = await manager.findOneBy(User, { ssoIssuer, ssoSubject });
-      if (known) return known.userStatus === 'ACTIVE' && known.userRole === 'ADMIN' ? manager.save(User, { ...known, name }) : null;
-      const user = await manager.save(User, manager.create(User, { name, ssoIssuer, ssoSubject, userRole: 'ADMIN', userStatus: 'ACTIVE' }));
-      await AuditLogService.record({ userId: user.userId, action: 'USER_CREATED', target: name, detail: `Through ${new URL(ssoIssuer).host}` }, manager);
-      return user;
-    });
+  /**
+   * Known by issuer and subject, and made at the first sign-in. Null: this account was disabled here, or has no role yet.
+   * The roles are kept also when they are refused: then the keys of this person and the other sessions end as well.
+   */
+  private static async userOf(manager: EntityManager, ssoIssuer: string, { sub: ssoSubject, roles: ssoRoles }: SsoClaims, name: string, isAccepted: boolean): Promise<User | null> {
+    // Two tabs that sign in for the first time together must not make two accounts.
+    await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sso:${ssoIssuer}`]);
+    const known = await manager.findOneBy(User, { ssoIssuer, ssoSubject });
+    const seen = { name, ssoRoles, ssoSeenAt: new Date() };
+    if (known) {
+      if (!isAccepted) await UserSessionService.revokeBySso({ issuer: ssoIssuer, subject: ssoSubject }, manager);
+      const user = await manager.save(User, { ...known, ...seen });
+      return user.userStatus === 'ACTIVE' && user.userRole === 'ADMIN' ? user : null;
+    }
+    if (!isAccepted) return null;
+    const user = await manager.save(User, manager.create(User, { ...seen, ssoIssuer, ssoSubject, userRole: 'ADMIN', userStatus: 'ACTIVE' }));
+    await AuditLogService.record({ userId: user.userId, action: 'USER_CREATED', target: name, detail: `Through ${new URL(ssoIssuer).host}` }, manager);
+    return user;
   }
 }

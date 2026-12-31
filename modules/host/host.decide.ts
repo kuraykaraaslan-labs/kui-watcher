@@ -128,7 +128,8 @@ export async function judgeHost(text: string, report: HostReportInput, own: Limi
       const again = Object.entries(report.units).filter(([name, [, count]]) => before && count - (before[name] ?? 0) >= MOST_RESTARTS).map(([name, [, count]]) => `${name} was started again ${count - (before![name] ?? 0)} times in 10 minutes`);
       return verdictOf('SERVICE', [...failed, ...again], report.lateTimers.map((name) => `${name} is late by more than an hour`), false);
     }
-    case 'HOLES': return withBusiest(verdictOf('LIMIT', bads, warnings), [...report.holes, ...report.old].join('; '));
+    // Which programs these are stands in the panel only: it is a list of ways in.
+    case 'HOLES': return withBusiest(verdictOf('LIMIT', bads, warnings), report.holes.length + report.old.length > 0 ? 'Which ones is in the panel' : '');
     case 'UPDATES': {
       const more: string[] = [];
       const waits = report.restartSince ? Math.floor((now.getTime() - Date.parse(report.restartSince)) / DAY_MS) : 0;

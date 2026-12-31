@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BlockList, isIP } from 'node:net';
 import { z } from 'zod';
 import type { CloudProvider } from './cloud.types';
@@ -8,6 +9,7 @@ export type Machine = { name: string; networks: string[]; rules: string[] };
 export type Ask = (path: string, name: string) => Promise<unknown[]>;
 
 const strings = z.array(z.string()).nullish().transform((value) => value ?? []);
+const MOST_LETTERS = 480;
 const EVERYWHERE = ['0.0.0.0/0', '::/0'];
 /** One line for one rule. The names of who may come in can be many. */
 function lineOf(direction: 'In' | 'Out', protocol: string, ports: string | null, others: string[], isRefused = false): string {
@@ -15,7 +17,9 @@ function lineOf(direction: 'In' | 'Out', protocol: string, ports: string | null,
   const rest = isAll ? others.filter((one) => !EVERYWHERE.includes(one)) : others;
   const text = [...(isAll ? ['everywhere'] : []), ...rest.sort()].join(', ') || 'nowhere';
   const all = !ports || ports === '0' || ports === 'all';
-  return `${direction}${isRefused ? ', refused' : ''}: ${protocol.toUpperCase()}${['tcp', 'udp'].includes(protocol) ? ` ${all ? 'all ports' : ports}` : ''} ${direction === 'In' ? 'from' : 'to'} ${text}`.slice(0, 480);
+  const line = `${direction}${isRefused ? ', refused' : ''}: ${protocol.toUpperCase()}${['tcp', 'udp'].includes(protocol) ? ` ${all ? 'all ports' : ports}` : ''} ${direction === 'In' ? 'from' : 'to'} ${text}`;
+  // What does not fit still has to show when it becomes another one.
+  return line.length <= MOST_LETTERS ? line : `${line.slice(0, MOST_LETTERS - 40)}... (${others.length} in all, ${createHash('sha256').update(line).digest('hex').slice(0, 12)})`;
 }
 
 const DoOthers = z.object({ addresses: strings, tags: strings, load_balancer_uids: strings, droplet_ids: z.array(z.number()).nullish(), kubernetes_ids: strings }).nullish()
@@ -57,4 +61,11 @@ export function isMachine({ networks }: Machine, addresses: string[]): boolean {
     if (kind) list.addSubnet(address, Number(bits ?? (kind === 6 ? 128 : 32)), kind === 6 ? 'ipv6' : 'ipv4');
   }
   return addresses.some((address) => { const kind = isIP(address); return kind !== 0 && list.check(address, kind === 6 ? 'ipv6' : 'ipv4'); });
+}
+
+/** Which of them is this server: the one that its reports come from. What the server only says about itself counts if it leads to a single one. */
+export function machineOf(machines: Machine[], address: string | null, said: string[]): Machine | undefined {
+  const seen = address ? machines.find((one) => isMachine(one, [address])) : undefined;
+  const claimed = seen ? [] : machines.filter((one) => isMachine(one, said));
+  return seen ?? (claimed.length === 1 ? claimed[0] : undefined);
 }

@@ -18,6 +18,13 @@ export class User {
   @Column({ type: 'varchar', nullable: true })
   ssoSubject: string | null;
 
+  /** The roles this person had there the last time, and when that was. The keys this person made depend on them. */
+  @Column({ type: 'varchar', array: true, nullable: true })
+  ssoRoles: string[] | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  ssoSeenAt: Date | null;
+
   @Column({ type: 'varchar', default: 'USER' })
   userRole: UserRole;
 

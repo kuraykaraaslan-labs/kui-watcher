@@ -56,6 +56,11 @@ export function wordsFor(topic: string, difference: Difference): { bads: string[
     const port = (name: string): string => name.replace(/ on .*/, '');
     return { bads: [...new Set(Object.keys(added).map((name) => `${port(name)} is open from outside`))], warnings: [...new Set(Object.keys(removed).map((name) => `${port(name)} is not open any more`))], isUrgent: false };
   }
+  if (topic === 'LISTENING') {
+    const plain = (name: string): string => name.replace(/ on .*/, '');
+    const say = (word: string, lines: Lines): string[] => [...new Set(Object.entries(lines).map(([name, value]) => `${word}: ${withValue(plain(name), value)}`))];
+    return { bads: [...say('New', added), ...new Set(Object.entries(changed).map(([name, [before, after]]) => `${plain(name)}: now ${after}, before ${before}`))], warnings: say('Gone', removed), isUrgent: false };
+  }
   if (topic === 'LOGINS') return { bads: Object.keys(added).map((name) => `Never seen before: ${shortKey(name)}`), warnings: [], isUrgent: false };
   if (topic === 'SUDO') return { bads: Object.keys(added).length > 0 ? [many(Object.keys(added).length, 'new rule')] : [], warnings: Object.keys(removed).length > 0 ? [`${many(Object.keys(removed).length, 'rule')} gone`] : [], isUrgent: false };
   if (topic === 'KEYS') {

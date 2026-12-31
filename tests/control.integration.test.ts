@@ -84,7 +84,7 @@ it('an incident shows what happened just before it, and the message says what to
   expect((await TimelineService.list(ListTimelineDTO.parse({ groups: 'deployments' }))).items).toHaveLength(2);
   expect((await TimelineService.list(ListTimelineDTO.parse({ hostId, groups: 'incidents' }))).items.map(({ place }) => place)).toContain('Shop');
 
-  const found = async (words: string) => (await SearchService.find(words)).map(({ group, title }) => `${group}: ${title}`);
+  const found = async (words: string) => (await SearchService.find(words, userId)).map(({ group, title }) => `${group}: ${title}`);
   expect(await found('5432')).toEqual(expect.arrayContaining(['Services: one', 'Ports, rules, accounts and files: one']));
   expect(await found('198.51.100.7')).toEqual(['Servers: one']);
   expect(await found('shop.ex')).toEqual(expect.arrayContaining(['Sites: Shop: Up', 'Incidents: Shop: Up']));

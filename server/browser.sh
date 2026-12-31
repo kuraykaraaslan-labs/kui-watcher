@@ -12,11 +12,27 @@ fail() { echo "kui-watcher-browser: $*" >&2; exit 1; }
 
 case ${1:-} in
   on)
-    tool() { PLAYWRIGHT_BROWSERS_PATH=$PLACE DEBIAN_FRONTEND=noninteractive "$HOME_DIR/node/bin/node" "$APP/node_modules/playwright-core/cli.js" "$@" chromium-headless-shell; }
+    own=$(mktemp -d /tmp/kui-watcher-browser.XXXXXXXX); temp=$(mktemp -d); trap 'rm -rf "${own:?}" "${temp:?}"' EXIT
+    chown kui-watcher:kui-watcher "$own"
+    # Packages from npm say what is needed, and bring the browser, but never as root.
+    tool() {
+      (cd "$own" && env -i HOME="$own" TMPDIR="$own" LANG=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin PLAYWRIGHT_BROWSERS_PATH="$PLACE" setsid --wait setpriv --reuid=kui-watcher --regid=kui-watcher --clear-groups --no-new-privs --inh-caps=-all -- \
+        "$HOME_DIR/node/bin/node" "$(realpath "$APP")/node_modules/playwright-core/cli.js" "$@" chromium-headless-shell)
+    }
     install -d -m 755 "$PLACE"
+    chown -R -h kui-watcher:kui-watcher "$PLACE"
     say 'the browser and the libraries that it needs'
-    log=$(mktemp); trap 'rm -f "$log"' EXIT
-    { tool install-deps && tool install; } >"$log" 2>&1 || { tail -20 "$log"; fail 'it could not be installed'; }
+    log=$temp/log; : > "$log"
+    libraries() {
+      apt-get -qq update || return 1
+      # It ends with 1 when something is missing.
+      tool install-deps --dry-run > "$temp/list" || grep -q '^Missing system dependencies' "$temp/list" || return 1
+      mapfile -t names < <(sed -nE 's/^  ([a-z0-9][a-z0-9+.-]*)$/\1/p' "$temp/list")
+      [ "${#names[@]}" -eq 0 ] || DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends -- "${names[@]}"
+    }
+    { libraries && tool install; } >"$log" 2>&1 || { tail -20 "$log"; chown -R -h root:root "$PLACE"; fail 'it could not be installed'; }
+    # From now on it can only read itself.
+    chown -R -h root:root "$PLACE"; chmod -R u-s,g-s,go-w "$PLACE"
     # The one that belongs to this version; an older one is taken away by the tool itself.
     program=$(ls -1dt "$PLACE"/chromium_headless_shell-*/*/{chrome-headless-shell,headless_shell} 2>/dev/null | head -1 || true)
     [ -x "$program" ] || fail 'the program was not found after its installation'

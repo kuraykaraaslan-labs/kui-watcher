@@ -9,7 +9,9 @@ import { Channel } from '@/modules/channel/entities/Channel';
 import { Delivery } from '@/modules/channel/entities/Delivery';
 import { Incident } from '@/modules/incident/entities/Incident';
 import { duration } from '@/modules/incident/incident.messages';
-import OverviewService from './overview.service';
+import { concerns } from '@/modules/maintenance/maintenance.window';
+import { Watch } from '@/modules/watch/entities/Watch';
+import OverviewService, { untagged, type TaggedPoint } from './overview.service';
 import type { Point } from './overview.types';
 
 /** Later than this it is no morning any more. */
@@ -38,15 +40,24 @@ export async function tellMorning(now = new Date()): Promise<void> {
   const dueAt = parseExpression('0 8 * * *', { currentDate: new Date(now.getTime() + 1), tz }).prev().toDate();
   if (now.getTime() - dueAt.getTime() > LATE_MS || lookedAt >= dueAt.getTime()) return;
   const from = parseExpression('0 8 * * *', { currentDate: dueAt, tz }).prev().toDate();
-  const overview = await OverviewService.get(now, from);
+  const found = await OverviewService.find(now, from);
   await (await systemDataSource()).transaction(async (manager) => {
     // After a restart in the morning.
     if (await manager.existsBy(Delivery, { deliveryKind: 'MORNING', createdAt: MoreThanOrEqual(dueAt) })) return;
     const channels = await manager.findBy(Channel, { isActive: true, isMonthly: true, channelKind: 'EMAIL' });
     const incidents = await manager.find(Incident, { where: { closedAt: IsNull() }, relations: { watches: true }, order: { openedAt: 'ASC' } });
-    const open = incidents.map(({ openedAt, watches }) => `${[...new Set(watches.filter(({ upSince }) => !upSince).map(({ siteName }) => siteName))].join(', ')}, for ${duration(openedAt, now)}`);
-    const message = morningMessage({ ...overview, open }, PANEL_URL);
-    if (message && channels.length > 0) await ChannelService.queue(manager, channels, message, null, now);
+    const tagsOf = new Map((await manager.find(Watch, { relations: { site: true } })).map(({ watchId, site }) => [watchId, site.tags]));
+    // Each channel hears only of what it is for, as with every other message.
+    for (const channel of channels) {
+      const fits = (tags: string[] | undefined): boolean => (tags ? concerns(channel.tags, tags) : channel.tags.length === 0);
+      const own = (points: TaggedPoint[]): Point[] => points.filter(({ tags }) => fits(tags)).map(untagged);
+      const open = incidents.flatMap(({ openedAt, watches }) => {
+        const names = new Set(watches.filter(({ upSince, watchId }) => !upSince && fits(tagsOf.get(watchId ?? ''))).map(({ siteName }) => siteName));
+        return names.size > 0 ? [`${[...names].join(', ')}, for ${duration(openedAt, now)}`] : [];
+      });
+      const message = morningMessage({ open, attention: own(found.attention), news: own(found.news) }, PANEL_URL);
+      if (message) await ChannelService.queue(manager, [channel], message, null, now);
+    }
   });
   lookedAt = dueAt.getTime();
 }

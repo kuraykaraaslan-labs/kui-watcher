@@ -1,6 +1,7 @@
 import 'server-only';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { MoreThan } from 'typeorm';
+import { MoreThan, type EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { hashToken, randomToken } from '@/libs/crypto';
 import { serverEnv } from '@/libs/env.server';
@@ -13,26 +14,38 @@ import { SafeUserSessionSchema, type SafeUserSession } from './user_session.type
 
 export const ACCESS_TOKEN_SECONDS = 60 * 60;
 export const REFRESH_TOKEN_SECONDS = 7 * 24 * 60 * 60;
-/** A session from the other site is not prolonged: after a day that site is asked again, usually without a page. */
-export const SSO_SESSION_SECONDS = 24 * 60 * 60;
+/** A session from the other site is not prolonged: after a working day that site is asked again, usually without a page. It tells nobody when it takes a role away. */
+export const SSO_SESSION_SECONDS = 8 * 60 * 60;
 /** Two tabs that refresh together both send the same token; within this time the later one is not a theft. */
 export const ROTATION_GRACE_MS = 30_000;
 
 export type TokenPair = { accessToken: string; refreshToken: string };
 
 export default class UserSessionService {
-  private static issueTokens(userId: string): TokenPair {
+  /** Its signature says which session a refresh token belonged to, also when it is long out of use and stored nowhere. */
+  private static signed(text: string): string {
+    return `${text}.${createHmac('sha256', serverEnv().ACCESS_TOKEN_SECRET).update(`refresh token ${text}`).digest('base64url')}`;
+  }
+  private static sessionOf(refreshToken: string): string | null {
+    const [userSessionId = '', random = ''] = refreshToken.split('.');
+    const [given, right] = [refreshToken, this.signed(`${userSessionId}.${random}`)].map((text) => Buffer.from(text)) as [Buffer, Buffer];
+    return given.length === right.length && timingSafeEqual(given, right) ? userSessionId : null;
+  }
+
+  private static issueTokens(userId: string, userSessionId: string): TokenPair {
     const accessToken = jwt.sign({ userId }, serverEnv().ACCESS_TOKEN_SECRET, {
       algorithm: 'HS256',
       expiresIn: ACCESS_TOKEN_SECONDS,
       jwtid: randomToken(),
     });
-    return { accessToken, refreshToken: randomToken() };
+    return { accessToken, refreshToken: this.signed(`${userSessionId}.${randomToken()}`) };
   }
 
-  static async create(userId: string, sso: { sessionId: string; roles: string[] } | null = null): Promise<TokenPair> {
-    const tokens = this.issueTokens(userId);
-    await (await systemRepository(UserSession)).insert({
+  static async create(userId: string, sso: { sessionId: string; roles: string[] } | null = null, manager?: EntityManager): Promise<TokenPair> {
+    const userSessionId = randomUUID();
+    const tokens = this.issueTokens(userId, userSessionId);
+    await (manager ? manager.getRepository(UserSession) : await systemRepository(UserSession)).insert({
+      userSessionId,
       userId,
       accessToken: hashToken(tokens.accessToken),
       refreshToken: hashToken(tokens.refreshToken),
@@ -67,12 +80,12 @@ export default class UserSessionService {
       where: { refreshToken: hashed, sessionStatus: 'ACTIVE' },
       relations: { user: true },
     });
-    if (!session) return this.handleOldToken(hashed);
+    if (!session) return this.handleOldToken(refreshToken);
     if (session.expiresAt <= new Date() || session.user.userStatus !== 'ACTIVE') {
       throw new AppError(AuthMessages.SESSION_ENDED, 401);
     }
 
-    const tokens = this.issueTokens(session.userId);
+    const tokens = this.issueTokens(session.userId, session.userSessionId);
     // The old hash is part of the condition, so of two simultaneous refreshes exactly one wins.
     const { affected } = await repository.update(
       { userSessionId: session.userSessionId, refreshToken: hashed, sessionStatus: 'ACTIVE' },
@@ -84,12 +97,13 @@ export default class UserSessionService {
         expiresAt: session.ssoSessionId ? session.expiresAt : new Date(Date.now() + REFRESH_TOKEN_SECONDS * 1000),
       },
     );
-    return affected ? tokens : this.handleOldToken(hashed);
+    return affected ? tokens : this.handleOldToken(refreshToken);
   }
 
-  private static async handleOldToken(hashed: string): Promise<null> {
+  private static async handleOldToken(refreshToken: string): Promise<null> {
     const repository = await systemRepository(UserSession);
-    const session = await repository.findOneBy({ previousRefreshToken: hashed, sessionStatus: 'ACTIVE' });
+    const userSessionId = this.sessionOf(refreshToken);
+    const session = await repository.findOneBy(userSessionId ? { userSessionId, sessionStatus: 'ACTIVE' } : { previousRefreshToken: hashToken(refreshToken), sessionStatus: 'ACTIVE' });
     if (!session) throw new AppError(AuthMessages.SESSION_ENDED, 401);
     if (session.rotatedAt && Date.now() - session.rotatedAt.getTime() <= ROTATION_GRACE_MS) return null;
     await repository.update({ userSessionId: session.userSessionId }, { sessionStatus: 'REVOKED' });
@@ -103,18 +117,20 @@ export default class UserSessionService {
   }
 
   /** The other site says that a session there has ended. Returns whose sessions ended here. */
-  static async revokeBySso(ssoSessionId: string): Promise<string[]> {
-    const repository = await systemRepository(UserSession);
-    const sessions = await repository.findBy({ ssoSessionId, sessionStatus: 'ACTIVE' });
-    await repository.update({ ssoSessionId, sessionStatus: 'ACTIVE' }, { sessionStatus: 'REVOKED' });
+  static async revokeBySso(which: { sessionId: string } | { issuer: string; subject: string }, manager?: EntityManager): Promise<string[]> {
+    const repository = manager ? manager.getRepository(UserSession) : await systemRepository(UserSession);
+    const sessions = await repository.findBy({ sessionStatus: 'ACTIVE', ...('sessionId' in which ? { ssoSessionId: which.sessionId } : { user: { ssoIssuer: which.issuer, ssoSubject: which.subject } }) });
+    if (sessions.length > 0) await repository.update(sessions.map(({ userSessionId }) => userSessionId), { sessionStatus: 'REVOKED' });
     return [...new Set(sessions.map(({ userId }) => userId))];
   }
 
-  /** Accepts either token, because the access token has often expired by the time someone signs out. */
+  /** Accepts either token, because the access token has often expired by the time someone signs out. Also an old one: somebody else may have renewed it. */
   static async revoke(tokens: Partial<TokenPair>): Promise<string | null> {
+    const userSessionId = tokens.refreshToken ? this.sessionOf(tokens.refreshToken) : null;
     const where = [
+      ...(userSessionId ? [{ userSessionId }] : []),
       ...(tokens.accessToken ? [{ accessToken: hashToken(tokens.accessToken) }] : []),
-      ...(tokens.refreshToken ? [{ refreshToken: hashToken(tokens.refreshToken) }] : []),
+      ...(tokens.refreshToken ? [{ refreshToken: hashToken(tokens.refreshToken) }, { previousRefreshToken: hashToken(tokens.refreshToken) }] : []),
     ];
     if (where.length === 0) return null;
     const repository = await systemRepository(UserSession);

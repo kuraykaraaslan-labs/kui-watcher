@@ -31,6 +31,8 @@ const LABELS: Record<AuditAction, { text: string; variant: 'neutral' | 'success'
   STATUS_PAGE_REMOVED: { text: 'Status page removed', variant: 'neutral' },
   API_KEY_ADDED: { text: 'Key for programs added', variant: 'warning' },
   API_KEY_REMOVED: { text: 'Key for programs removed', variant: 'neutral' },
+  API_KEY_USED: { text: 'Done with a key', variant: 'neutral' },
+  BEAT_CHANGED: { text: 'New address for a job', variant: 'warning' },
   WATCHES_EXPORTED: { text: 'Exported with secrets', variant: 'warning' },
   WATCHES_IMPORTED: { text: 'Watches imported', variant: 'neutral' },
   DEPLOYER_ADDED: { text: 'Deployments connected', variant: 'neutral' },

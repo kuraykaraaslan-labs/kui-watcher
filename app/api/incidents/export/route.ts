@@ -9,8 +9,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (refused) return refused;
 
   try {
-    await UserSessionNextService.authenticateAdminByRequest(request);
-    return new NextResponse(await HistoryService.incidentsAsCsv(), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="incidents.csv"', 'Cache-Control': 'no-store' } });
+    const { isKey } = await UserSessionNextService.authenticateAdminByRequest(request);
+    return new NextResponse(await HistoryService.incidentsAsCsv(isKey), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="incidents.csv"', 'Cache-Control': 'no-store' } });
   } catch (error) {
     return errorResponse(error);
   }

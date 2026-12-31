@@ -1,9 +1,10 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server';
-import { LessThan, type EntityManager } from 'typeorm';
+import { LessThan, type DataSource, type EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { hashToken, randomToken } from '@/libs/crypto';
+import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { isUniqueViolation } from '@/libs/typeorm/errors';
 import { isPublicAddress } from '@/modules/fetcher/fetcher.guard';
@@ -31,6 +32,8 @@ import { MB, SILENT_SECONDS, type Course, type HostCourses, type HostDetails, ty
 const DAY_MS = 86_400_000;
 const KEEP_REPORTS_DAYS = 14;
 const KEEP_HOURS_DAYS = 90;
+/** An agent reports once a minute, and after 20 seconds if something changed. */
+const EACH_MS = 10_000;
 /** The agent keeps a day of reports; a little more, because the first ones wait for the last ones. */
 const OLDEST_MS = 26 * 3_600_000;
 const AHEAD_MS = 60_000;
@@ -183,6 +186,10 @@ export default class HostService {
     return host;
   }
 
+  static async nameOf(hostId: string): Promise<string> {
+    return (await this.find(hostId)).host.name;
+  }
+
   static async receive(hostId: string, { agent, now: theirNow, reports }: ReportsInput, address: string | null, now = new Date()): Promise<void> {
     const skew = now.getTime() - Date.parse(theirNow);
     const shift = Math.abs(skew) > SKEW_MS ? skew : 0;
@@ -202,11 +209,13 @@ export default class HostService {
         if (events) await keepLogins(manager, hostId, events.map((event) => ({ ...event, at: new Date(Math.min(now.getTime(), Date.parse(event.at) + shift)).toISOString() })), now);
         const fresh = [...topicsIn(latest), ...states.map(([topic]) => topic), ...(events ? ['LOGINS'] : [])].filter((topic) => !host.topics.includes(topic));
         if (fresh.length > 0) await this.watch(manager, host, await this.siteOf(manager, host), fresh, now);
-        const upSince = latest.upSince ? new Date(Date.parse(latest.upSince) + shift) : null;
+        const upSince = latest.upSince ? new Date(Math.min(now.getTime(), Date.parse(latest.upSince) + shift)) : null;
         if (upSince && host.upSince && upSince.getTime() - host.upSince.getTime() > RESTARTED_MS) await EventService.note(manager, [{ hostId, eventKey: `up ${upSince.toISOString()}`, at: upSince, kind: 'RESTART', text: 'The server started', isNew: false }]);
         await manager.update(Host, { hostId }, { seenAt: now, agent, address, upSince, latest, about: latest.about ?? host.about, topics: [...host.topics, ...fresh] } as never);
       } else await manager.update(Host, { hostId }, { seenAt: now });
       for (const report of timely) {
+        // A server that reports more often than it should has only so many rows.
+        report.at.setTime(Math.floor(report.at.getTime() / EACH_MS) * EACH_MS);
         await manager.createQueryBuilder().insert().into(HostReport).values({ hostId, at: report.at, values: valuesOf({ ...report, at: report.at.toISOString() }, watched) }).orIgnore().execute();
       }
       if (!latest) return;
@@ -232,24 +241,33 @@ export default class HostService {
     const incidents: { since: Date; until: Date | null }[] = watch ? await manager.query(`SELECT "downSince" AS since, "upSince" AS until FROM "incident_watch" WHERE "watchId" = $1 AND ("upSince" IS NULL OR "upSince" > $2) ORDER BY "downSince" DESC LIMIT 50`, [watch.watchId, from]) : [];
     const topicItem = latest?.items?.find((item) => serviceTopic(item) === topic);
     const info = Object.fromEntries(Object.entries(topicItem?.info ?? {}).flatMap(([key, text]) => (INFO[key] && text ? [[INFO[key], text]] : [])));
+    if (topic === 'HOLES' && latest) for (const [title, names] of [['Programs with holes that can be reached', latest.holes], ['Old packages', latest.old]] as const) if (names.length > 0) info[title] = names.join('; ');
     return { courses, info, incidents: incidents.map(({ since, until }) => ({ since: since.toISOString(), until: until?.toISOString() ?? null })) };
   }
 
   /** Hours and days out of the minutes. What a server kept during an outage comes up to a day late, so that much is made again. */
   static async summarize(now = new Date()): Promise<void> {
     const source = await systemDataSource();
+    // Old ones go first, whatever happens to the rest.
+    await (await systemRepository(HostReport)).delete({ at: LessThan(new Date(now.getTime() - KEEP_REPORTS_DAYS * DAY_MS)) });
+    await (await systemRepository(HostSummary)).delete({ unit: 'HOUR', startsAt: LessThan(new Date(now.getTime() - KEEP_HOURS_DAYS * DAY_MS)) });
+    for (const { hostId, name } of await (await systemRepository(Host)).find({ select: { hostId: true, name: true } })) {
+      // Each server by itself, so that the values of one cannot stop the others.
+      await this.summarizeOne(source, hostId, now).catch((error: unknown) => logger.error(`The values of ${name} could not be put together`, error));
+    }
+  }
+
+  private static async summarizeOne(source: DataSource, hostId: string, now: Date): Promise<void> {
     for (const [unit, back] of [['HOUR', OLDEST_MS + 3_600_000], ['DAY', OLDEST_MS + DAY_MS]] as const) {
-      const [row]: { last: Date | null }[] = await source.query('SELECT max("startsAt") AS last FROM "host_summary" WHERE "unit" = $1', [unit]);
+      const [row]: { last: Date | null }[] = await source.query('SELECT max("startsAt") AS last FROM "host_summary" WHERE "hostId" = $1 AND "unit" = $2', [hostId, unit]);
       const from = new Date(Math.min(row?.last?.getTime() ?? 0, now.getTime() - back));
       await source.query(
         `INSERT INTO "host_summary" ("hostId", "unit", "startsAt", "values")
-         SELECT "hostId", $1, begin, jsonb_object_agg(key, jsonb_build_array(low, middle, high)) FROM (
-           SELECT "hostId", date_trunc('${unit}', "at", 'UTC') AS begin, key, min(value::float8) AS low, round(avg(value::float8)::numeric, 3) AS middle, max(value::float8) AS high
-           FROM "host_report", jsonb_each_text("values") WHERE "at" >= date_trunc('${unit}', $2::timestamptz, 'UTC') AND key NOT LIKE 'again:%' GROUP BY 1, 2, 3) AS found
-         GROUP BY 1, 3 ON CONFLICT ("hostId", "unit", "startsAt") DO UPDATE SET "values" = excluded."values"`, [unit, from]);
+         SELECT $3::uuid, $1, begin, jsonb_object_agg(key, jsonb_build_array(low, middle, high)) FROM (
+           SELECT date_trunc('${unit}', "at", 'UTC') AS begin, key, min(value::float8) AS low, round(avg(value::float8)::numeric, 3) AS middle, max(value::float8) AS high
+           FROM "host_report", jsonb_each_text("values") WHERE "hostId" = $3 AND "at" >= date_trunc('${unit}', $2::timestamptz, 'UTC') AND key NOT LIKE 'again:%' GROUP BY 1, 2) AS found
+         GROUP BY begin ON CONFLICT ("hostId", "unit", "startsAt") DO UPDATE SET "values" = excluded."values"`, [unit, from, hostId]);
     }
-    await (await systemRepository(HostReport)).delete({ at: LessThan(new Date(now.getTime() - KEEP_REPORTS_DAYS * DAY_MS)) });
-    await (await systemRepository(HostSummary)).delete({ unit: 'HOUR', startsAt: LessThan(new Date(now.getTime() - KEEP_HOURS_DAYS * DAY_MS)) });
   }
 
   private static rowOf({ hostId, name, seenAt, upSince, latest }: Host, watches: Watch[]): HostRow {

@@ -16,7 +16,7 @@ On a computer with this repository:
 git archive --format=tar.gz --prefix="$(git rev-parse --short=12 HEAD)/" -o kui-watcher.tar.gz HEAD
 ```
 
-Copy `kui-watcher.tar.gz` to the server and write a file `settings` there. Its lines must look exactly like this, with single quotes:
+Copy `kui-watcher.tar.gz` to the server and write a file `settings` there. It holds secrets, so make it with `install -m 600 /dev/null settings` first. Its lines must look exactly like this, with single quotes:
 
 ```bash
 PANEL_URL='https://watcher.example.com'
@@ -39,7 +39,8 @@ Then:
 
 1. Point the name to the server, and put a web server with HTTPS in front of `127.0.0.1:3500`:
    [nginx.conf.example](../server/etc/nginx.conf.example), or two lines for Caddy: `watcher.example.com {` `reverse_proxy 127.0.0.1:3500 }`.
-2. Sign in, and add the ways to tell you under Settings, Who is told. Send a test through each.
+2. Sign in. At first the roles `administrators`, `administrator` and `admin` of the other site open the panel; if one of these means something else
+   there, refuse it under Settings, Who may sign in, once you are in with another one. Then add the ways to tell you under Settings, Who is told. Send a test through each.
 3. Add the sites: paste one address per line, with a name after it.
 4. Set up the watchman, below.
 
@@ -61,6 +62,8 @@ Copy the `kui-watcher-<commit>-built.tar.gz` that it writes instead of the archi
 Edit `/etc/kui-watcher/env`, then `systemctl restart kui-watcher-worker kui-watcher-web`. The `settings` file only fills in what is
 not there yet.
 
+A mail server with `smtp://` must offer encryption (STARTTLS), or no mail is sent; only on the machine itself it is not needed.
+
 Addresses inside your own network are refused. To allow one, name it in `/etc/kui-watcher/fetcher.env`
 (`FETCHER_ALLOWED_TARGETS='10.0.0.5:8080'`), then `systemctl restart kui-watcher-firewall kui-watcher-fetcher`. If there is a
 browser, run `kui-watcher-browser on` once more, so that it knows of it as well.
@@ -79,9 +82,9 @@ time, each in a new browser that is thrown away afterwards. `kui-watcher-browser
 
 ## The agent on your servers
 
-In the panel, under Servers, add a server. It shows one line to enter on that server as root; it holds a token that is shown once. The
+In the panel, under Servers, add a server. It shows one line to enter on that server as root, and a token, shown once, that the line asks for. The
 agent has a user of its own, opens no port and takes no orders. What it sends: `python3 /usr/local/lib/kui-watcher-agent/agent.py show`.
-The same line without the token brings it up to date, and with `--remove` instead of the address it is gone again.
+The same line without the `-` at its end brings it up to date, and with `--remove` instead of the address it is gone again.
 
 ## Update, and go back
 
@@ -104,6 +107,8 @@ On a new server: install it as above, then
 ```bash
 kui-watcher-restore /path/to/<time> --replace-everything
 ```
+
+Everybody has to sign in again. Keys, roles and tokens that were taken away after that backup are back with it: look through them.
 
 ## The watchman
 
@@ -139,6 +144,7 @@ scp dist/kui-watcher-place.mjs server/outside/{place.sh,kui-watcher-place.servic
 ```
 
 ```bash
+install -m 600 /dev/null place/settings
 cat > place/settings <<'END'
 PANEL_URL='https://watcher.example.com'
 PLACE_TOKEN='the token that the panel showed'

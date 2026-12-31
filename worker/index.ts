@@ -41,6 +41,11 @@ async function repeat(name: string, everyMs: number, round: () => Promise<void>,
   }
 }
 
+/** One after the other. What one of them cannot do must not keep the others from their work. */
+async function all(works: Record<string, () => Promise<unknown>>): Promise<void> {
+  for (const [name, work] of Object.entries(works)) await work().catch((error: unknown) => logger.error(`${name} could not be looked after`, error));
+}
+
 /** The fetcher and the browser have no way into the database, so their heartbeats are written here. */
 async function beat(): Promise<void> {
   await ProcessService.beat('worker');
@@ -69,8 +74,8 @@ async function main(): Promise<void> {
     repeat('The open ports', OUTSIDE_EVERY_MS, () => lookFromOutside(new Date(), shutdown.signal), shutdown.signal),
     repeat('The pictures', PICTURES_EVERY_MS, () => PictureService.round(undefined, shutdown.signal), shutdown.signal),
     repeat('The providers', COLLECT_EVERY_MS, () => CloudService.round(), shutdown.signal),
-    repeat('The collected messages', COLLECT_EVERY_MS, async () => { await tellCollected(); await tellMonth(); await tellWeek(); await tellMorning(); await ContractService.round(); }, shutdown.signal),
-    repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); await tidyChanges(); await PlaceService.tidy(); await HistoryService.summarize(); await HostService.summarize(); await EventService.tidy(); await DeployerService.tidy(); }, shutdown.signal),
+    repeat('The collected messages', COLLECT_EVERY_MS, () => all({ 'The collected changes': () => tellCollected(), 'The message of the month': () => tellMonth(), 'The message of the week': () => tellWeek(), 'The message of the morning': () => tellMorning(), 'The contracts': () => ContractService.round() }), shutdown.signal),
+    repeat('The days of the history', DAYS_EVERY_MS, () => all({ 'The days of the checks': () => CheckService.keepDays(), 'Old messages': () => deliveries.tidy(), 'Old changes': () => tidyChanges(), 'Old looks of the places': () => PlaceService.tidy(), 'The history': () => HistoryService.summarize(), 'The values of the servers': () => HostService.summarize(), 'Old events': () => EventService.tidy(), 'Old deployments': () => DeployerService.tidy() }), shutdown.signal),
   ]);
   logger.info('Worker started');
 

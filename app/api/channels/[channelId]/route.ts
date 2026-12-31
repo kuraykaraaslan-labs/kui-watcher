@@ -17,8 +17,7 @@ export async function PUT(request: NextRequest, { params }: Context): Promise<Ne
     if (!target.success) return NextResponse.json({ message: target.error.issues }, { status: 400 });
     const body = ChannelDTO.safeParse(await readJson(request));
     if (!body.success) return NextResponse.json({ message: body.error.issues }, { status: 400 });
-    await ChannelService.change(target.data.channelId, body.data, session.userId);
-    return NextResponse.json({ updated: true });
+    return NextResponse.json({ updated: true, ...await ChannelService.change(target.data.channelId, body.data, session.userId) });
   } catch (error) {
     return errorResponse(error);
   }

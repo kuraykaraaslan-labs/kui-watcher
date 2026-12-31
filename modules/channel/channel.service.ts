@@ -39,14 +39,17 @@ export default class ChannelService {
     return { channelId, secret: input.channelKind === 'WEBHOOK' ? target.secret : null };
   }
 
-  static async change(channelId: string, input: ChannelInput, userId: string): Promise<void> {
-    await (await systemDataSource()).transaction(async (manager) => {
+  /** With another address a webhook gets another secret, so that who answered at the old one cannot sign for the new one. Shown this once. */
+  static async change(channelId: string, input: ChannelInput, userId: string): Promise<{ secret: string | null }> {
+    return (await systemDataSource()).transaction(async (manager) => {
       const channel = await this.find(manager, channelId);
       if (channel.channelKind !== input.channelKind) throw new AppError(ChannelMessages.KIND_FIXED, 409);
       const stored = targetOf(channel);
-      const target = targetFrom({ ...input, url: input.url || stored.url }, input.channelKind === 'WEBHOOK' ? stored.secret : input.secret || stored.secret);
+      const fresh = input.channelKind === 'WEBHOOK' && input.url && input.url !== stored.url ? randomToken() : null;
+      const target = targetFrom({ ...input, url: input.url || stored.url }, input.channelKind === 'WEBHOOK' ? fresh ?? stored.secret : input.secret || stored.secret);
       await manager.update(Channel, { channelId }, this.columns(channelId, input, target));
       await AuditLogService.record({ userId, action: 'CHANNEL_CHANGED', target: input.name, detail: input.isActive ? shownOf(target) : 'Switched off' }, manager);
+      return { secret: fresh };
     });
   }
 

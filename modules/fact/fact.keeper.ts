@@ -1,6 +1,7 @@
 import 'server-only';
 import { Not, type EntityManager } from 'typeorm';
 import { serverEnv } from '@/libs/env.server';
+import { Delivery } from '@/modules/channel/entities/Delivery';
 import ChannelService from '@/modules/channel/channel.service';
 import { fetchThroughFetcher, probeThroughFetcher } from '@/modules/fetcher/fetcher.client';
 import { failed, FINE, pauseAfter } from '@/modules/page/page.decide';
@@ -106,8 +107,10 @@ export async function tellEnding(manager: EntityManager, watch: Watch, ends: End
   if (due === null || (before !== null && before <= due)) return;
   const others = await manager.findBy(Watch, { watchId: Not(watchId), host, endsAt: ends.at });
   if (others.some(({ warnedDays }) => warnedDays !== null && warnedDays <= due)) return;
+  const link = `${serverEnv().PANEL_URL.replace(/\/$/, '')}/watches/${watchId}`;
+  // A server that shows another certificate at every look would write a mail at every look.
+  if (before === null && watch.endsAt && await manager.createQueryBuilder(Delivery, 'd').where(`d."deliveryKind" = 'ENDING' AND d."createdAt" > :since AND d."data"->'ending'->>'panel' = :link`, { since: new Date(now.getTime() - 86_400_000), link }).getExists()) return;
   const { name: siteName } = await manager.findOneByOrFail(Site, { siteId: watch.siteId });
   const channels = (await ChannelService.forWatches(manager, [watchId])).map(({ channel }) => channel);
-  const link = `${serverEnv().PANEL_URL.replace(/\/$/, '')}/watches/${watchId}`;
   await ChannelService.queue(manager, channels, FactMessages.ending({ siteName, host, isName: watch.watchKind === 'DOMAIN', at: ends.at, days: daysLeft(ends.at, now) }, link), null, now);
 }

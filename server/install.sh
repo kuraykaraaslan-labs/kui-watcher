@@ -61,6 +61,8 @@ user() { getent passwd "$1" >/dev/null || { useradd --system --user-group --no-c
 user kui-watcher
 user kui-watcher-fetch
 user kui-watcher-browser
+# And one that builds: programs of packages run there, and must not reach the processes of the panel.
+user kui-watcher-build
 
 # --- Folders
 folder "$HOME_DIR" 755 root:root
@@ -89,6 +91,8 @@ setting() {
 value() { (set +u; . "$ENV"; printf %s "${!1}"); }
 secret() { openssl rand -hex 32; }
 if [ -n "$SETTINGS" ]; then
+  # It holds secrets, and lies there until the end.
+  chmod go-rwx "$SETTINGS"
   while IFS= read -r line || [ -n "$line" ]; do
     if [[ $line =~ ^([A-Z][A-Z0-9_]*)=\'([^\']*)\'$ ]]; then setting "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
     elif [[ ! $line =~ ^[[:space:]]*(#.*)?$ ]]; then fail "a line in $SETTINGS is not NAME='value'"; fi
@@ -132,6 +136,9 @@ fi
 # --- Commands and units
 for name in run back backup restore firewall browser; do put "$SOURCE/server/$name.sh" "/usr/local/sbin/kui-watcher-$name" 755 root:root "$name"; done
 for name in kui-watcher.slice kui-watcher-{firewall,fetcher,worker,web,browser,backup}.service kui-watcher-backup.timer; do put "$SOURCE/server/etc/$name" "/etc/systemd/system/$name" 644 root:root units all; done
+# "nftables.service" empties all rules when it starts, also when it is started for the first time after ours.
+folder /etc/systemd/system/nftables.service.d 755 root:root
+put - /etc/systemd/system/nftables.service.d/kui-watcher.conf 644 root:root units < <(printf '[Service]\nExecStartPost=-/usr/local/sbin/kui-watcher-firewall up\n')
 if changed units; then systemctl daemon-reload; fi
 
 # --- The version. It is built inside the limits of the slice, so that a small machine goes on with its other work.
@@ -139,14 +146,14 @@ if [ ! -e "$VERSIONS/$VERSION/.installed" ]; then
   if [ -e "$SOURCE/.built" ]; then say "copying $VERSION"; else say "building $VERSION"; fi
   rm -rf "${VERSIONS:?}/$VERSION"
   cp -r --no-preserve=ownership "$SOURCE" "$VERSIONS/$VERSION"
-  chown -R kui-watcher:kui-watcher "$VERSIONS/$VERSION"
+  chown -R kui-watcher-build:kui-watcher-build "$VERSIONS/$VERSION"
   # Through env, because systemd looks for a program in its own PATH and not in the one given here. Asked for its end again and
   # again, because `systemd-run --wait` can miss it on a busy machine and then waits for ever.
   build() {
     local unit=kui-watcher-build.service
     systemctl reset-failed "$unit" 2>/dev/null || true
     : > "$TEMP/build.log"
-    systemd-run --quiet --unit="$unit" -p RemainAfterExit=yes -p "StandardOutput=append:$TEMP/build.log" -p "StandardError=append:$TEMP/build.log" -p User=kui-watcher -p Group=kui-watcher -p "WorkingDirectory=$VERSIONS/$VERSION" -p InaccessiblePaths=/etc/kui-watcher \
+    systemd-run --quiet --unit="$unit" -p RemainAfterExit=yes -p "StandardOutput=append:$TEMP/build.log" -p "StandardError=append:$TEMP/build.log" -p User=kui-watcher-build -p Group=kui-watcher-build -p "WorkingDirectory=$VERSIONS/$VERSION" -p InaccessiblePaths=/etc/kui-watcher \
       -p NoNewPrivileges=yes -p PrivateTmp=yes -p Nice=10 -p MemoryMax=3500M -E HOME=/tmp -E NEXT_TELEMETRY_DISABLED=1 -E NPM_CONFIG_UPDATE_NOTIFIER=false -E "PATH=$HOME_DIR/node/bin:/usr/bin:/bin" -- /usr/bin/env "$@"
     while [ "$(systemctl show -p SubState --value "$unit")" = running ]; do sleep 1; done
     if [ "$(systemctl show -p SubState --value "$unit")" != exited ]; then tail -40 "$TEMP/build.log"; systemctl reset-failed "$unit" 2>/dev/null || true; fail "failed: $*"; fi
@@ -155,7 +162,8 @@ if [ ! -e "$VERSIONS/$VERSION/.installed" ]; then
   # One from pack.sh was built on another computer.
   [ -e "$SOURCE/.built" ] || { build npm ci --no-audit --no-fund; build npm run build; }
   # From now on it can only read itself.
-  chown -R root:root "$VERSIONS/$VERSION"
+  chown -R -h root:root "$VERSIONS/$VERSION"
+  chmod -R u-s,g-s,go-w "$VERSIONS/$VERSION"
   touch "$VERSIONS/$VERSION/.installed"
 fi
 

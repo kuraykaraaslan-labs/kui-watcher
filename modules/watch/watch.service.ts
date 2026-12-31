@@ -2,7 +2,9 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
+import { unhidden, withoutQuery } from '@/libs/hide';
 import { logger } from '@/libs/logger';
+import { storable } from '@/libs/storable';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
 import type { AuditAction } from '@/modules/audit_log/audit_log.types';
@@ -12,6 +14,7 @@ import HistoryService from '@/modules/history/history.service';
 import IncidentService from '@/modules/incident/incident.service';
 import PictureService from '@/modules/picture/picture.service';
 import { Site } from '@/modules/site/entities/Site';
+import { StatusItem } from '@/modules/status_page/entities/StatusItem';
 import { Watch } from './entities/Watch';
 import { judge, wantedTexts, type Verdict } from './watch.decide';
 import type { WatchSettingsInput } from './watch.dto';
@@ -25,8 +28,6 @@ import { SAMPLE_CHARS, SafeWatchSchema, type CheckResult, type HttpSettings, typ
 const RECENT = 30;
 
 export type WatchWithSite = SafeWatch & { site: { siteId: string; name: string; tags: string[] } };
-/** PostgreSQL takes no NUL in a text. */
-const storable = (sample: Sample | null): Sample | null => sample && JSON.parse(JSON.stringify(sample).replaceAll('\\u0000', ''));
 
 export type TrialResult = { verdict: Verdict; answer: FetchAnswer };
 
@@ -76,11 +77,14 @@ export default class WatchService {
     });
   }
 
-  static async change(watchId: string, input: WatchSettingsInput, userId: string, now = new Date()): Promise<void> {
+  static async change(watchId: string, given: WatchSettingsInput, userId: string, isKey = false, now = new Date()): Promise<void> {
     await this.edit(watchId, async (watch, manager) => {
       if (watch.watchKind !== 'HTTP') throw new AppError(WatchMessages.WRONG_KIND, 409);
+      const input = { ...given, url: unhidden(given.url, watch.url) };
       const rhythm = rhythmOf(input);
       const isElsewhere = watch.url !== input.url;
+      // Strangers follow the links of a status page, so only a person says where they lead.
+      if (isElsewhere && isKey && await manager.existsBy(StatusItem, { watchId, page: { showsAddresses: true } })) throw new AppError(WatchMessages.IS_LINKED, 403);
       await this.refuseRing(manager, watchId, input.dependsOnId);
       if (isElsewhere) { await IncidentService.letGo(manager, watchId, now); await HistoryService.cut(manager, watchId, now); }
       await manager.update(Watch, { watchId }, {
@@ -164,6 +168,20 @@ export default class WatchService {
     return (await manager.findOneByOrFail(Site, { name })).siteId;
   }
 
+  /** The same for many at once, with one question to the database. */
+  static async refuseRings(manager: EntityManager): Promise<void> {
+    const parents = new Map((await manager.find(Watch, { select: { watchId: true, dependsOnId: true } })).map(({ watchId, dependsOnId }) => [watchId, dependsOnId]));
+    const good = new Set<string>();
+    for (const first of parents.keys()) {
+      const way = new Set<string>();
+      for (let next: string | null | undefined = first; next && !good.has(next); next = parents.get(next)) {
+        if (way.has(next)) throw new AppError(WatchMessages.RING, 400);
+        way.add(next);
+      }
+      for (const one of way) good.add(one);
+    }
+  }
+
   static async refuseRing(manager: EntityManager, watchId: string, dependsOnId: string | null): Promise<void> {
     const seen = new Set<string>();
     for (let next = dependsOnId; next && !seen.has(next);) {
@@ -174,7 +192,6 @@ export default class WatchService {
   }
 
   static record(manager: EntityManager, userId: string, action: AuditAction, target: string, detail: string): Promise<void> {
-    // Whatever stands behind "?" may be a key.
-    return AuditLogService.record({ userId, action, target, detail: detail.split('?')[0]!.slice(0, 500) }, manager);
+    return AuditLogService.record({ userId, action, target, detail: withoutQuery(detail).slice(0, 500) }, manager);
   }
 }

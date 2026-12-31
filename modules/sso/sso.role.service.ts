@@ -19,14 +19,19 @@ export default class SsoRoleService {
   }
 
   /** At every sign-in. Names never seen before are written down, so that the owner can accept them without typing. */
-  static async mayEnter(names: string[]): Promise<boolean> {
+  static async note(names: string[]): Promise<void> {
     const known = names.filter((name) => SsoRoleNameSchema.safeParse(name).success);
-    if (known.length === 0) return false;
+    if (known.length === 0) return;
     const repository = await systemRepository(SsoRole);
     const missing = MAX_ROLES - (await repository.count());
     await repository.update(known, { lastSeenAt: new Date() });
     if (missing > 0) await repository.createQueryBuilder().insert().values(known.slice(0, missing).map((name) => ({ name, lastSeenAt: new Date() }))).orIgnore().execute();
-    return (await repository.findBy({ isAccepted: true })).some(({ name }) => known.includes(name));
+  }
+
+  /** Inside a transaction that then makes a session: until it ends, nobody can refuse a role and miss that session. */
+  static async mayEnter(manager: EntityManager, names: string[]): Promise<boolean> {
+    const accepted = await manager.find(SsoRole, { where: { isAccepted: true }, order: { name: 'ASC' }, lock: { mode: 'pessimistic_read' } });
+    return accepted.some(({ name }) => names.includes(name));
   }
 
   /** Also adds a name that nobody has come with yet. */

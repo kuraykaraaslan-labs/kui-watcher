@@ -25,6 +25,8 @@ export const CheckReasonEnum = z.enum([...FetchFailureEnum.options, 'STATUS', 'T
   /** Only of our own servers. */
   'SILENT', 'NO_REPORT', 'HOST', 'SERVICE', 'LIMIT', 'NOT_AGREED']);
 export type CheckReason = z.infer<typeof CheckReasonEnum>;
+/** Something is not well, but it is there. */
+export const TROUBLES: ReadonlySet<CheckReason> = new Set<CheckReason>(['HOST', 'SERVICE', 'LIMIT', 'NOT_AGREED', 'MAIL']);
 
 /** What makes an answer good. Kept as JSON, because each kind of watch has its own. */
 export const HttpSettingsSchema = z.object({

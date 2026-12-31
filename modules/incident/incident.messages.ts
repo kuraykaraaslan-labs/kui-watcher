@@ -1,7 +1,7 @@
 import type { DeliveryKind, Message } from '@/modules/channel/channel.types';
 import type { Deployment } from '@/modules/deployer/deployer.types';
 import { REASONS } from '@/modules/watch/watch.messages';
-import type { CheckReason } from '@/modules/watch/watch.types';
+import { TROUBLES, type CheckReason } from '@/modules/watch/watch.types';
 
 type Failed = { siteName: string; watchName: string; url: string; downSince: Date; upSince: Date | null; reason: CheckReason | null; detail: string | null };
 type About = { incidentId: string; openedAt: Date; closedAt: Date | null; watches: Failed[]; link: string; timeZone: string; deployment: Deployment | null; steps: Steps[] };
@@ -36,7 +36,6 @@ function deploymentLine({ deployment, openedAt, timeZone }: About): string {
   return `${deploymentName(deployment)}, ${when}.`;
 }
 
-const TROUBLES = new Set<CheckReason>(['HOST', 'SERVICE', 'LIMIT', 'NOT_AGREED', 'MAIL']);
 /** Something of a server is not well, but the server is there. */
 const isTrouble = (watches: Failed[]): boolean => watches.every(({ reason }) => reason !== null && TROUBLES.has(reason));
 function subjectOf(watches: Failed[], what: string): string {
@@ -67,9 +66,9 @@ const IncidentMessages = {
   },
   up: (about: About): Message => message('UP', subjectOf(about.watches, isTrouble(about.watches) ? '# well again' : '# up again'), [`It took ${duration(about.openedAt, about.closedAt!)}, from ${clock(about.openedAt, about.timeZone)} to ${clock(about.closedAt!, about.timeZone)}.`, listOf(about.watches), `Incident: ${about.link}`], dataOf(about)),
   slow: ({ siteName, watchName, url, detail }: Pick<Failed, 'siteName' | 'watchName' | 'url' | 'detail'>, link: string): Message =>
-    message('SLOW', `${oneLine(siteName)} is slow`, [`${oneLine(watchName)}: ${detail ?? ''}, three times in a row.`, plainUrl(url), `Watch: ${link}`], { watch: { site: siteName, watch: watchName, url: plainUrl(url), panel: link } }),
+    message('SLOW', `${oneLine(siteName)} is slow`, [`${oneLine(watchName)}: ${oneLine(detail ?? '')}, three times in a row.`, plainUrl(url), `Watch: ${link}`], { watch: { site: siteName, watch: watchName, url: plainUrl(url), panel: link } }),
   attention: ({ siteName, watchName, url, detail }: Pick<Failed, 'siteName' | 'watchName' | 'url' | 'detail'>, link: string): Message =>
-    message('ATTENTION', `${oneLine(siteName)} needs attention: ${oneLine(watchName)}`, [detail ?? '', `Watch: ${link}`], { watch: { site: siteName, watch: watchName, url: plainUrl(url), panel: link, detail } }),
+    message('ATTENTION', `${oneLine(siteName)} needs attention: ${oneLine(watchName)}`, [oneLine(detail ?? '').slice(0, 1_000), `Watch: ${link}`], { watch: { site: siteName, watch: watchName, url: plainUrl(url), panel: link, detail } }),
 } as const;
 
 export default IncidentMessages;

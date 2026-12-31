@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { In, IsNull, LessThan, type EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { decryptSecret, encryptSecret } from '@/libs/crypto';
+import { storable } from '@/libs/storable';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { isUniqueViolation } from '@/libs/typeorm/errors';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
@@ -23,6 +24,8 @@ const SOON_MS = 4_000;
 const TIMEOUT_MS = 10_000;
 const MOST_BYTES = 2_000_000;
 const KEEP_DAYS = 365;
+/** Of one deployer: some fifty a day for a year. */
+const MOST_KEPT = 20_000;
 const DAY_MS = 86_400_000;
 const contextOf = (deployerId: string): string => `deployer:${deployerId}:token`;
 const isRunning = ({ status }: Deployment): boolean => status === 'RUNNING';
@@ -32,7 +35,7 @@ async function ask({ deployerId, url, token }: Deployer): Promise<DeployerAnswer
   if (answer.failure) throw new Error(answer.failure.detail);
   if (answer.status !== 200) throw new Error(`Answered with ${answer.status}`);
   let body: unknown;
-  try { body = JSON.parse(answer.text); } catch { throw new Error(answer.isCut ? 'The answer is too long' : 'The answer is not JSON'); }
+  try { body = storable(JSON.parse(answer.text)); } catch { throw new Error(answer.isCut ? 'The answer is too long' : 'The answer is not JSON'); }
   const { success, data, error } = DeployerAnswerSchema.safeParse(body);
   if (!success) throw new Error(`The answer is not as expected: ${error.issues[0]!.path.join('.')}: ${error.issues[0]!.message}`.slice(0, 300));
   return { ...data, domains: data.domains.flatMap(({ name, project }) => { const host = tidyHost(name); return host ? [{ name: host, project }] : []; }) };
@@ -98,11 +101,13 @@ export default class DeployerService {
     const known = new Set(before?.deployments.map((one) => JSON.stringify(one)));
     // The same one twice in an answer would stop the whole statement.
     const fresh = new Map(deployments.filter((one) => !known.has(JSON.stringify(one))).map((one) => [JSON.stringify([one.project, one.number]), one]));
-    if (fresh.size > 0) await (await systemRepository(Deployed)).upsert([...fresh.values()].map((one) => ({ ...one, deployerId, startedAt: new Date(one.startedAt), finishedAt: one.finishedAt ? new Date(one.finishedAt) : null })), ['deployerId', 'project', 'number']);
+    if (fresh.size > 0) await (await systemRepository(Deployed)).upsert([...fresh.values()].map((one) => ({ ...one, deployerId, startedAt: new Date(Math.min(Date.now(), Date.parse(one.startedAt))), finishedAt: one.finishedAt ? new Date(one.finishedAt) : null })), ['deployerId', 'project', 'number']);
   }
 
   static async tidy(now = new Date()): Promise<void> {
-    await (await systemRepository(Deployed)).delete({ startedAt: LessThan(new Date(now.getTime() - KEEP_DAYS * DAY_MS)) });
+    const deployed = await systemRepository(Deployed);
+    await deployed.delete({ startedAt: LessThan(new Date(now.getTime() - KEEP_DAYS * DAY_MS)) });
+    await deployed.query(`DELETE FROM "deployed" WHERE "deploymentId" IN (SELECT "deploymentId" FROM (SELECT "deploymentId", row_number() OVER (PARTITION BY "deployerId" ORDER BY "startedAt" DESC) AS n FROM "deployed") AS known WHERE n > $1)`, [MOST_KEPT]);
   }
 
   /** What failed during a deployment that ended now is looked at at once: probably it is back. */

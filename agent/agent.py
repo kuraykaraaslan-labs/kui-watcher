@@ -20,12 +20,16 @@ import hashlib
 import http.client
 import ipaddress
 import json
+import math
 import os
 import pwd
 import re
+import selectors
+import shlex
 import signal
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import time
@@ -44,6 +48,11 @@ MOST_VALUES = 1000
 MOST_ITEMS = 500
 MOST_LINES = 3000
 MOST_EVENTS = 200
+# Of one account, and of one file that an account owns.
+MOST_KEYS = 200
+MOST_OF_A_USER = 256 * 1024
+# Of one report, of which the watcher takes 1 MB.
+MOST_OF_STATES = 600_000
 # A change of what was agreed is read again after so long, so that a program that is just starting again is no news.
 SETTLE = float(os.environ.get('KUI_AGENT_SETTLE', 15))
 TIMEOUT = 15
@@ -53,10 +62,11 @@ DISKS = {'ext2', 'ext3', 'ext4', 'xfs', 'btrfs', 'zfs', 'f2fs', 'bcachefs', 'ove
 NOT_A_CARD = re.compile(r'^(lo|veth|docker|br-|virbr|tap|vnet|cni|flannel|cali|dummy|incusbr|lxdbr|wg|tun)')
 
 
-def read(path, default=''):
+def read(path, default='', most=64_000_000):
+    """Some of these belong to users of the server. A pipe or a device in place of a file would never end, so it is not read."""
     try:
-        with open(path, encoding='utf-8', errors='replace') as file:
-            return file.read()
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOCTTY), 'rb') as file:
+            return file.read(most).decode('utf-8', 'replace').replace('\r\n', '\n') if stat.S_ISREG(os.fstat(file.fileno()).st_mode) else default
     except OSError:
         return default
 
@@ -91,17 +101,45 @@ def run_all(command, timeout=10, more=None):
         return None, '', 'Not there'
 
 
+def journal(command, timeout, most=16_000_000):
+    """The lines of the log as they come, only so many at once: the next look goes on behind them. None if it cannot be read."""
+    env = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C', 'HOME': '/nonexistent'}
+    try:
+        work = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=env)
+    except OSError:
+        return None
+    until, got, is_cut = time.monotonic() + timeout, bytearray(), False
+    with work, selectors.DefaultSelector() as ready:
+        ready.register(work.stdout, selectors.EVENT_READ)
+        while True:
+            part = os.read(work.stdout.fileno(), 65536) if ready.select(max(0, until - time.monotonic())) else None
+            if part == b'':
+                break
+            got += part or b''
+            if part is None or len(got) >= most:
+                is_cut = True
+                work.kill()
+                break
+    if is_cut and b'\n' not in got:
+        raise Slow(command[0])
+    if not is_cut and work.returncode != 0:
+        return None
+    return bytes(got[:got.rfind(b'\n') + 1]).decode('utf-8', 'replace').split('\n')
+
+
 def item(kind, name, problem=None, values=None, info=None):
     """A service. `problem`: why it does not do its work, or None."""
     return {'kind': kind, 'name': str(name)[:120], 'problem': problem and ' '.join(problem.split())[:300],
-            'values': {key: round(value, 3) for key, value in (values or {}).items() if value is not None}, 'info': {key: str(value)[:200] for key, value in (info or {}).items() if value}}
+            'values': {key: round(value, 3) for key, value in (values or {}).items() if value is not None and math.isfinite(value)}, 'info': {key: str(value)[:200] for key, value in (info or {}).items() if value}}
 
 
 def number(text):
     try:
-        return float(text)
+        found = float(text)
     except (TypeError, ValueError):
         return None
+    # "nan" is a number for Python and none for JSON.
+    return found if math.isfinite(found) else None
 
 
 class Cache:
@@ -248,14 +286,14 @@ def busiest():
 
 
 def listening():
-    """Ports that something listens on, here or on all addresses."""
-    ports = set()
+    """Ports that something listens on, here or on all addresses, and the users whose programs do."""
+    ports = collections.defaultdict(set)
     for path in ('/proc/net/tcp', '/proc/net/tcp6'):
         for line in read(path).splitlines()[1:]:
             parts = line.split()
-            if len(parts) > 3 and parts[3] == '0A':
-                ports.add(int(parts[1].rsplit(':', 1)[1], 16))
-    return ports
+            if len(parts) > 7 and parts[3] == '0A':
+                ports[int(parts[1].rsplit(':', 1)[1], 16)].add(int(parts[7]))
+    return dict(ports)
 
 
 def is_clock_synchronised():
@@ -319,12 +357,15 @@ def talk(address, send=b'', wanted=1, timeout=5):
     """Connects, says something if wanted, and gives back what came."""
     family = socket.AF_UNIX if isinstance(address, str) else socket.AF_INET
     with socket.socket(family, socket.SOCK_STREAM) as line:
+        # For all of it, so that nobody can hold us with one byte after the other.
+        until = time.monotonic() + timeout
         line.settimeout(timeout)
         line.connect(address)
         if send:
             line.sendall(send)
         got = b''
         while len(got) < wanted:
+            line.settimeout(max(0.001, until - time.monotonic()))
             part = line.recv(65536)
             if not part:
                 break
@@ -341,13 +382,11 @@ def greeting(port, begin):
 
 
 def ask_web(port, path, timeout=5):
-    line = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
-    try:
-        line.request('GET', path)
-        answer = line.getresponse()
-        return answer.status, answer.read(200_000).decode('utf-8', 'replace')
-    finally:
-        line.close()
+    got = talk(('127.0.0.1', port), 'GET {} HTTP/1.0\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n'.format(path, port).encode(), 200_000, timeout).decode('utf-8', 'replace')
+    found = re.match(r'HTTP/1\.[01] (\d{3})\b.*?\r?\n\r?\n(.*)', got, re.S)
+    if not found:
+        raise OSError('It does not speak HTTP')
+    return int(found[1]), found[2]
 
 
 POSTGRES = """select json_build_object(
@@ -378,16 +417,31 @@ def postgres(cache):
     return found
 
 
+def is_of(users, name=None):
+    """Whether a port belongs to Redis: to its own user or root, or to the one in the settings, by name or number."""
+    known = set()
+    for one in ('root', 'redis', 'valkey', str(name or '')):
+        try:
+            known.add(int(one) if one.isdigit() else pwd.getpwnam(one).pw_uid)
+        except KeyError:
+            pass
+    return bool(users) and set(users) <= known
+
+
 def redis(ports, services, config):
     paths = [path for path in ('/run/redis/redis-server.sock', '/run/valkey/valkey-server.sock') if os.path.exists(path)]
     names = [name for name in services if re.match(r'^(redis|valkey)', name)]
     if not names and 6379 not in ports:
         return []
     name = names[0] if names else 'redis'
-    password = config.get('redis', {}).get('password', '')
+    settings = config.get('redis', {})
+    password = settings.get('password', '')
+    if password and not paths and not is_of(ports.get(6379, ()), settings.get('user')):
+        # Any program may take the port while Redis is down, and would be told the password.
+        return [item('redis', name, 'Port 6379 belongs to another user than redis, so the password was not sent')]
     hello = '*2\r\n$4\r\nAUTH\r\n${}\r\n{}\r\n'.format(len(password.encode()), password).encode() if password else b''
     try:
-        got = talk(('127.0.0.1', 6379) if 6379 in ports or not paths else paths[0], hello + b'INFO\r\n', 3000).decode('utf-8', 'replace')
+        got = talk(paths[0] if paths else ('127.0.0.1', 6379), hello + b'INFO\r\n', 3000).decode('utf-8', 'replace')
     except socket.timeout:
         return [item('redis', name, 'It takes connections but does not answer')]
     except OSError as error:
@@ -467,7 +521,7 @@ def simple(ports, services, config, cache):
                 numbers = [int(part) for part in re.findall(r'\d+', text)]
                 if code == 200 and len(numbers) >= 4:
                     values = {'connections': numbers[0], 'requestCount': numbers[3]}
-            except (OSError, http.client.HTTPException) as error:
+            except OSError as error:
                 problem = 'It does not answer: {}'.format(error)
         found.append(item('nginx', 'nginx', problem, values))
     if unit('caddy'):
@@ -477,7 +531,7 @@ def simple(ports, services, config, cache):
                 problem = None if ask_web(2019, '/config/')[0] < 500 else 'Its administration answers with an error'
                 code, text = ask_web(2019, '/metrics')
                 values = caddy_counts(text) if code == 200 else {}
-            except (OSError, http.client.HTTPException) as error:
+            except OSError as error:
                 problem = 'It does not answer: {}'.format(error)
         found.append(item('caddy', 'caddy', problem, values))
     return found
@@ -945,9 +999,16 @@ def refused_log(text):
     ports, senders = collections.Counter(), []
     for line in text.splitlines():
         sender, port, kind = re.search(r'\bSRC=(\S+)', line), re.search(r'\bDPT=(\d+)', line), re.search(r'\bPROTO=(\w+)', line)
-        if sender and port and kind and re.search(r'block|drop|reject|den[iy]|refuse', line.partition('IN=')[0], re.I):
-            ports['{} {}'.format(kind[1], port[1])] += 1
-            senders.append(sender[1])
+        before, is_packet, _ = line.partition('IN=')
+        # Lines about programs hold names that a user chose, and could look like a packet.
+        if not (sender and port and kind and is_packet) or before.startswith('audit:') or not re.search(r'block|drop|reject|den[iy]|refuse', before, re.I):
+            continue
+        try:
+            ipaddress.ip_address(sender[1])
+        except ValueError:
+            continue
+        ports['{} {}'.format(kind[1], port[1])] += 1
+        senders.append(sender[1])
 
     def told(counter):
         return ', '.join('{} ({})'.format(name, count) for name, count in counter.most_common(8))
@@ -974,6 +1035,26 @@ def network_of(text):
 REFUSED = re.compile(r'^(Failed (?!none)\S+ for|Invalid user|Connection (closed|reset) by (authenticating|invalid) user|FAILED SU|FAILED LOGIN|.*(incorrect password attempt|NOT in sudoers|authentication failure))')
 
 
+# The log takes the name of a program from whoever writes. Who really wrote is said by the kernel.
+SUDO = ('/usr/bin/sudo', '/bin/sudo', '/usr/bin/sudo-rs', '/usr/lib/cargo/bin/sudo')
+PKEXEC = ('/usr/bin/pkexec', '/bin/pkexec')
+SU = ('/usr/bin/su', '/bin/su', '/usr/bin/su-rs', '/usr/lib/cargo/bin/su')
+
+RAISES = {'sudo': SUDO, 'su': SU, 'pkexec': PKEXEC}
+
+
+def is_genuine(program, uid, path):
+    """Whether an entry comes from the program that it names. The kernel does not know the path of one that has ended already."""
+    if program in RAISES and path:
+        return path in RAISES[program]
+    return uid == '0'
+
+
+def says_first(message):
+    """What sudo says itself. Behind it come the folder and the command, which the user chose."""
+    return re.split(r'\b[A-Z]+=', message, maxsplit=1)[0]
+
+
 def login_of(program, message, uid):
     """What one line of the log says: (kind, account, how, key, network), or None. Of a command it is never told which one."""
     if program.startswith('sshd') and uid == '0':
@@ -983,39 +1064,57 @@ def login_of(program, message, uid):
         found = re.match(r'^(?:LOGIN ON \S+ BY (\S+)|ROOT LOGIN\s+ON \S+)', message)
         return found and ('LOGIN', found[1] or 'root', 'password', '', 'its own screen')
     if program == 'sudo':
-        found = re.match(r'^\s*(\S+) : (?!.*(?:incorrect password|NOT in sudoers|not allowed|a password is required)).*?\bUSER=root\b', message)
+        found = re.match(r'^\s*(\S+) : .*?\bUSER=root\b', message, re.S)
+        if re.search(r'incorrect password|NOT in sudoers|not allowed|a password is required', says_first(message)):
+            return None
         return found and found[1] != 'root' and ('ROOT', found[1], 'sudo', '', '') or None
+    if program == 'pkexec':
+        found = re.match(r'^(\S+): Executing command \[USER=root\]', message)
+        return found and found[1] != 'root' and ('ROOT', found[1], 'pkexec', '', '') or None
     if program == 'su':
         found = re.match(r'^\(to root\) (\S+) on', message)
         return found and found[1] != 'root' and ('ROOT', found[1], 'su', '', '') or None
     return None
 
 
+def newest_of(events):
+    """Half of the places belong to each kind, so that much of one does not push out the other."""
+    by_time = sorted(events, key=lambda one: one['at'], reverse=True)
+    first = [one for kind in ('LOGIN', 'ROOT') for one in [other for other in by_time if other['kind'] == kind][:MOST_EVENTS // 2]]
+    names = {one['id'] for one in first}
+    return sorted((first + [one for one in by_time if one['id'] not in names])[:MOST_EVENTS], key=lambda one: one['at'])
+
+
 def logins(kept, now):
     """From the log of the system since the last look, the first time of a week. The same within an hour is one."""
     known = kept.get('logins') or {}
-    asked = ['journalctl', '-q', '--no-pager', '-o', 'json', '--output-fields=MESSAGE,SYSLOG_IDENTIFIER,_UID'] + [part for name in ('sshd', 'sshd-session', 'sudo', 'su', 'login') for part in ('-t', name)]
-    text = listing(asked + (['--after-cursor', known['cursor']] if known.get('cursor') else ['--since', '-7d', '-n', '20000']), 30)
-    if text is None:
+    # Entries that a user wrote under these names are not even asked for, so that nobody can bury the others.
+    true = [part for name in ('sshd', 'sshd-session', 'sudo', 'su', 'pkexec', 'login') for part in ('SYSLOG_IDENTIFIER=' + name, '_UID=0', '+')]
+    true += [part for name, paths in RAISES.items() for path in paths for part in ('SYSLOG_IDENTIFIER=' + name, '_EXE=' + path, '+')]
+    asked = ['journalctl', '-q', '--no-pager', '-o', 'json', '--output-fields=MESSAGE,SYSLOG_IDENTIFIER,_UID,_EXE']
+    lines = journal(asked + (['--after-cursor', known['cursor']] if known.get('cursor') else ['--since', '-7d', '-n', '20000']) + true[:-1], 30)
+    if lines is None:
         kept.pop('logins', None)
         return None, 0
     cursor, events, refused = known.get('cursor'), {one['id']: one for one in known.get('events', [])}, known.get('refused', [])
-    for line in text.splitlines():
+    for line in lines:
         try:
             entry = json.loads(line)
-        except ValueError:
+            cursor, at = entry['__CURSOR'], int(entry['__REALTIME_TIMESTAMP']) / 1e6
+        except (ValueError, KeyError, TypeError):
             continue
-        cursor, at, message = entry.get('__CURSOR', cursor), int(entry.get('__REALTIME_TIMESTAMP', 0)) / 1e6, entry.get('MESSAGE')
-        if not isinstance(message, str):
+        # A field that was given twice comes as a list, and binary text too.
+        message, program, uid, path = (entry.get(name) if isinstance(entry.get(name), str) else '' for name in ('MESSAGE', 'SYSLOG_IDENTIFIER', '_UID', '_EXE'))
+        if not message or not is_genuine(program, uid, path):
             continue
-        if REFUSED.match(message):
+        if REFUSED.match(says_first(message)):
             refused.append(int(at))
             continue
-        seen = login_of(entry.get('SYSLOG_IDENTIFIER', ''), message, entry.get('_UID'))
+        seen = login_of(program, message, uid)
         if seen:
             name = mark(json.dumps([*seen, int(at // HOUR)]), 32)
             events.setdefault(name, dict(zip(('kind', 'account', 'how', 'key', 'network'), (part[:100] for part in seen)), id=name, at=datetime.fromtimestamp(at, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')))
-    newest = sorted(events.values(), key=lambda one: one['at'])[-MOST_EVENTS:]
+    newest = newest_of(events.values())
     refused = [at for at in refused if at > now - HOUR][-20000:]
     kept['logins'] = {'cursor': cursor, 'events': newest, 'refused': refused}
     return newest, len(refused)
@@ -1057,9 +1156,10 @@ def keys():
     said = re.search(r'^authorizedkeysfile (.+)$', listing(['sshd', '-T']) or '', re.M | re.I)
     places, found = (said[1].split() if said else ['.ssh/authorized_keys', '.ssh/authorized_keys2']), {}
     for account in pwd.getpwall():
+        own, rest = {}, []
         for place in places:
             path = place.replace('%h', account.pw_dir).replace('%u', account.pw_name).replace('%%', '%')
-            for line in read(path if path.startswith('/') else os.path.join(account.pw_dir, path)).splitlines():
+            for line in read(path if path.startswith('/') else os.path.join(account.pw_dir, path), '', MOST_OF_A_USER).splitlines():
                 key = re.search(r'(?:^|\s)((?:ssh|ecdsa|sk-ssh|sk-ecdsa)-[\w@.-]+) ([A-Za-z0-9+/=]+)', line)
                 if not key or line.lstrip().startswith('#'):
                     continue
@@ -1070,15 +1170,41 @@ def keys():
                 limits = sorted(set(re.findall(r'(?:^|,)([a-z][a-z-]*)(?==|,|$)', re.sub(r'"(?:\\.|[^"\\])*"', '', line[:key.start()].strip()))))
                 # Twice, and only once with limits, is a key without limits.
                 name, says = '{} of {}'.format(print_, account.pw_name), ', '.join([key[1]] + (['limited by ' + ', '.join(limits)] if limits else []))
-                found[name] = says if found.get(name, says) == says else ' and '.join(sorted({found[name], says}))
+                if name not in own and len(own) >= MOST_KEYS:
+                    rest.append(name + says)
+                    continue
+                own[name] = says if own.get(name, says) == says else ' and '.join(sorted({own[name], says}))
+        if rest:
+            own['More keys of {}'.format(account.pw_name)] = '{} ({})'.format(len(rest), mark(json.dumps(rest)))
+        found.update(own)
     return found
 
 
 def program_in(command):
     """Of a command only its program, and a mark that shows when the rest is another one."""
-    words = [word for word in command.split() if not re.match(r'^\w+=', word)]
-    program = next((word for word in words if re.match(r'^[\w./-]+$', word) and word not in ('cd', 'test', 'exec', 'nice', 'root')), 'a command')
+    program = first_program(command)
     return program if command.strip() == program else '{} ({})'.format(program, mark(command))
+
+
+def first_program(command):
+    """Only a word that stands where a program stands. Any other could be a part of a password."""
+    try:
+        reader = shlex.shlex(command, posix=True, punctuation_chars=True)
+        reader.whitespace_split, reader.commenters = True, ''
+        words = list(reader)
+    except ValueError:
+        return 'a command'
+    is_first = True
+    for word in words:
+        if re.match(r'^[;&|(]+$', word):
+            is_first = True
+        elif is_first and not re.match(r'^\w+=', word) and word not in ('exec', 'root', 'if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{'):
+            # These only prepare the way for the next one.
+            if word in ('cd', 'test', '['):
+                is_first = False
+                continue
+            return word if re.match(r'^[\w./][\w./-]{0,199}$', word) else 'a command'
+    return 'a command'
 
 
 def sudo_rules():
@@ -1145,8 +1271,10 @@ def as_packed(paths):
         for path in glob.glob('/var/lib/dpkg/info/{}.md5sums'.format(glob.escape(owner))) + glob.glob('/var/lib/dpkg/info/{}:*.md5sums'.format(glob.escape(owner))):
             for line in read(path).splitlines():
                 known, _, name = line.partition('  ')
-                if '/' + name in wanted:
-                    found.setdefault('/' + name, [owner, known])
+                # As in packages_of: the lists do not all know that /lib has moved.
+                place = '/' + name if '/' + name in wanted else '/usr/' + name
+                if place in wanted:
+                    found.setdefault(place, [owner, known])
     return found
 
 
@@ -1163,10 +1291,16 @@ def jobs_and_starts(cache, now):
     files = {one['Id']: one.get('FragmentPath', '') for one in shown if one.get('Id')}
     cron = [path for path in glob.glob('/etc/cron.hourly/*') + glob.glob('/etc/cron.daily/*') + glob.glob('/etc/cron.weekly/*') + glob.glob('/etc/cron.monthly/*') if os.path.isfile(path)]
     paths = sorted(filter(None, [*files.values(), *cron]))
-    owners = cache.get('owners ' + mark(json.dumps([changed_at(DPKG), paths]), 16), 24 * HOUR, lambda: packages_of(paths), now)
+    key = mark(json.dumps([changed_at(DPKG), paths]), 16)
+    owners, packed = cache.get('owners ' + key, 24 * HOUR, lambda: packages_of(paths), now), cache.get('packed jobs ' + key, 24 * HOUR, lambda: as_packed(paths), now)
 
     def origin(path):
-        return 'of the package ' + owners[path] if path in owners else 'own ({})'.format(mark(content(path) or b'', 8))
+        if path not in owners:
+            return 'own ({})'.format(mark(content(path) or b'', 8))
+        body = content(path) if path in packed else None
+        if body is not None and hashlib.md5(body, usedforsecurity=False).hexdigest() != packed[path][1]:
+            return 'changed after the package {} ({})'.format(owners[path], mark(body, 8))
+        return 'of the package ' + owners[path]
 
     for one in shown:
         name, path = one.get('Id'), one.get('FragmentPath', '')
@@ -1181,7 +1315,7 @@ def jobs_and_starts(cache, now):
         jobs[path] = origin(path)
     for path in ['/etc/crontab', *glob.glob('/etc/cron.d/*'), *glob.glob('/var/spool/cron/crontabs/*')]:
         has_user = path.startswith('/etc/')
-        for line in read(path).splitlines():
+        for line in read(path, '', MOST_OF_A_USER).splitlines():
             line = line.strip()
             when = re.match(r'^(@\w+|(?:\S+\s+){4}\S+)\s+(.+)$', line)
             if not line or line.startswith('#') or not when or re.match(r'^\w+\s*=', line):
@@ -1272,8 +1406,33 @@ def states(items, cache, now):
             found.update((name, one) for name, one in zip(names, lines if len(names) > 1 else (lines,)) if one is not None)
         except Exception as error:
             problems.append('{}: {}'.format(names[0].lower(), type(error).__name__))
-    # A report that is too long would not be taken at all.
-    return {name: dict([(name, value[:290]) for name, value in sorted(lines.items())][:MOST_LINES if sum(map(len, lines)) < 300_000 else 500]) for name, lines in found.items()}, refused, problems
+    return within(found, MOST_OF_STATES), refused, problems
+
+
+def taken(text, most):
+    """The watcher counts a letter outside of the first 65,536 as two, and refuses a report with a longer name."""
+    size = len(text.encode('utf-16-le', 'replace')) // 2
+    return text if size <= most else fitting(text, most if size == len(text) else most // 2)
+
+
+def within(found, most):
+    """A report that is too long would not be taken at all. The short lists stay whole, and one that is cut says so and shows a change in the rest."""
+    kept = {}
+    for count, (topic, lines) in enumerate(sorted(found.items(), key=lambda one: len(json.dumps(one[1])))):
+        share, some, rest = most // (len(found) - count), {}, []
+        for name, value in sorted(lines.items()):
+            name, value = taken(name, 480), taken(value, 290)
+            size = len(json.dumps([name, value]))
+            if rest or size > share or len(some) >= MOST_LINES - 1:
+                rest.append([name, value])
+            else:
+                some[name] = value
+                share -= size
+        if rest:
+            some['More lines than can be shown'] = '{} ({})'.format(len(rest), mark(json.dumps(rest)))
+        kept[topic] = some
+        most -= len(json.dumps(some))
+    return kept
 
 
 def as_root():
@@ -1305,7 +1464,11 @@ def as_root():
     problems += more
     if refused is not None:
         since = cache.kept.get('refused', [now - 600])[0]
-        seen = cache.get('refused', 600, lambda: refused_log(run(['journalctl', '-k', '-q', '-o', 'cat', '--since', '@{}'.format(int(max(since, now - HOUR)))], 20) or ''), now)
+        try:
+            seen = cache.get('refused', 600, lambda: refused_log('\n'.join(journal(['journalctl', '-k', '-q', '-o', 'cat', '--since', '@{}'.format(int(max(since, now - HOUR)))], 20) or [])), now)
+        except Exception as error:
+            seen = None
+            problems.append('refused: {}'.format(type(error).__name__))
         items.append(item('refused', 'packets', None, {'refused': refused}, seen))
     for name, work in (('events', lambda: logins(cache.kept, now)), ('reached', lambda: cache.get('reached', 600, reached, now))):
         try:
@@ -1391,7 +1554,7 @@ class Collector:
             for key in ('evicted', 'slow', 'received', 'sent', 'refused', 'cpu'):
                 if key in one['values']:
                     one['values'][key] = self.rate((one['kind'], one['name'], key), one['values'][key], now)
-            one['values'] = {key: round(value, 3) for key, value in one['values'].items() if value is not None}
+            one['values'] = {key: round(value, 3) for key, value in one['values'].items() if value is not None and math.isfinite(value)}
         hard = root.get('hardware') or {}
         # Counting them is by far the most work of all, and in vain while neither the lists nor the packages changed.
         counts, repairs = self.cache.get('updates {}'.format(changed_at('/var/lib/apt/lists', '/var/lib/apt/periodic/update-success-stamp', DPKG)), 24 * HOUR, updates, now)
@@ -1405,7 +1568,7 @@ class Collector:
         return {
             'at': datetime.fromtimestamp(now, timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z'),
             'upSince': datetime.fromtimestamp(now - number(read('/proc/uptime').split()[0]), timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
-            'values': {key: round(value, 3) for key, value in values.items() if value is not None}, 'items': items, 'units': services, 'lateTimers': self.last('timers', lambda: self.cache.get('timers', 300, lambda: late_timers(now)), [], now),
+            'values': {key: round(value, 3) for key, value in values.items() if value is not None and math.isfinite(value)}, 'items': items, 'units': services, 'lateTimers': self.last('timers', lambda: self.cache.get('timers', 300, lambda: late_timers(now)), [], now),
             'hardware': hard.get('problems'), 'restartSince': wanted and datetime.fromtimestamp(wanted, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
             'holes': [text[:200] for text in holes[:20]], 'old': [text[:200] for text in old[:20]], 'events': root.get('events'), 'busiest': busiest(), 'about': self.last('about', lambda: self.cache.get('about', HOUR, about), None, now), 'hasRoot': bool(root), 'unread': (self.unread + root.get('unread', []))[:20],
             'states': {name: {'hash': hashlib.sha256(json.dumps(lines, sort_keys=True).encode()).hexdigest()[:32], 'lines': lines} for name, lines in root.get('states', {}).items()},
@@ -1457,6 +1620,11 @@ class Sender:
         slim = dict(report, events=events, states={name: state if name in fresh else {'hash': state['hash']} for name, state in report['states'].items()})
         try:
             status = self.post([json.dumps(slim, separators=(',', ':'))])
+            if status in (400, 413):
+                # Better how the server is without what was agreed, than nothing.
+                print('The report was not taken ({}), so it goes without its lines'.format(status), file=sys.stderr)
+                fresh = {}
+                status = self.post([json.dumps(dict(slim, states={}), separators=(',', ':'))])
             problem = None if status == 200 else 'It answered with {}'.format(status)
         except (OSError, http.client.HTTPException) as error:
             problem = str(error)
@@ -1475,8 +1643,9 @@ class Sender:
         if not self.has_reported:
             print('Reported', flush=True)
             self.has_reported = True
+        most = MOST_AT_ONCE
         while self.waiting:
-            some = [self.waiting[index] for index in range(min(MOST_AT_ONCE, len(self.waiting)))]
+            some = [self.waiting[index] for index in range(min(most, len(self.waiting)))]
             try:
                 status = self.post(some)
             except (OSError, http.client.HTTPException):
@@ -1484,6 +1653,10 @@ class Sender:
             # What it does not want now it will not want later either.
             if status not in (200, 400, 413):
                 return
+            # One bad report must not take the others with it.
+            if status != 200 and len(some) > 1:
+                most = max(1, len(some) // 4)
+                continue
             for _ in some:
                 self.waiting.popleft()
             self.keep()

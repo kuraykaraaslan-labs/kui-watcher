@@ -81,6 +81,24 @@ describe('sessions', () => {
     expect(await actions()).toContain('SESSION_REUSED');
   });
 
+  it('is closed by any token of before, however old, and a sign-out with one closes it too', async () => {
+    const old = await signIn();
+    const next = setCookies(await call(refresh.POST, { cookies: old }));
+    const last = setCookies(await call(refresh.POST, { cookies: next }));
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + ROTATION_GRACE_MS + 1000 });
+    try {
+      expect((await call(refresh.POST, { cookies: { refreshToken: `${old.refreshToken!.slice(0, -4)}AAAA` } })).status).toBe(401);
+      expect((await call(me.GET, { cookies: last })).status).toBe(200);
+      expect((await call(refresh.POST, { cookies: old })).status).toBe(401);
+      expect((await call(me.GET, { cookies: last })).status).toBe(401);
+    } finally { vi.useRealTimers(); }
+    // Somebody else has renewed it meanwhile.
+    const mine = await signIn();
+    const theirs = setCookies(await call(refresh.POST, { cookies: mine }));
+    expect((await call(logout.POST, { cookies: mine })).status).toBe(200);
+    expect((await call(me.GET, { cookies: theirs })).status).toBe(401);
+  });
+
   it('refuses an expired refresh token', async () => {
     const cookies = await signIn();
     await (await systemRepository(UserSession)).update({ sessionStatus: 'ACTIVE' }, { expiresAt: new Date(Date.now() - 1000) });

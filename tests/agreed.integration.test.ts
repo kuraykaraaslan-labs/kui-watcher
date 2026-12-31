@@ -69,7 +69,7 @@ it('a new port, a deleted rule and a firewall that is off are told; another orde
   await report(now += 10 * MINUTE, usual, started);
   // A new program that listens: at once.
   await report(now += MINUTE, { ...usual, LISTENING: { ...LISTENS, 'TCP 8080 on all addresses': 'python3' } });
-  expect(await standing('LISTENING')).toEqual(['DOWN', 'New: TCP 8080 on all addresses (python3)']);
+  expect(await standing('LISTENING')).toEqual(['DOWN', 'New: TCP 8080 (python3)']);
   await IncidentService.round(new Date(Date.now() + 60_000));
   // One more hides behind the open incident unless it is told as well.
   const two = { ...LISTENS, 'TCP 8080 on all addresses': 'python3', 'TCP 4444 on all addresses': 'nc' };
@@ -119,7 +119,7 @@ it('during a planned time of work it is quiet, and afterwards it is told what is
   await MaintenanceService.add(MaintenanceDTO.parse({ name: 'Work', kind: 'ONCE', startsAt: new Date(now - MINUTE).toISOString(), endsAt: new Date(now + 60 * MINUTE).toISOString() }), userId);
   await report(now += MINUTE, { LISTENING: { ...LISTENS, 'TCP 81 on all addresses': 'nginx' } });
   await report(now += MINUTE, { LISTENING: { ...LISTENS, 'TCP 82 on all addresses': 'nginx' } });
-  expect(await standing('LISTENING')).toEqual(['DOWN', 'New: TCP 82 on all addresses (nginx)']);
+  expect(await standing('LISTENING')).toEqual(['DOWN', 'New: TCP 82 (nginx)']);
   await IncidentService.round(new Date(now + 10 * MINUTE));
   expect(await messages()).toEqual([]);
   expect((await (await systemRepository(Incident)).find())[0]!.plannedUntil).not.toBeNull();

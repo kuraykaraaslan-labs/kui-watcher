@@ -23,7 +23,7 @@ function tryOne(host: string, port: number, gone: AbortSignal): Promise<Seen> {
 /** Which of these ports of one address are open. An address that must not be opened is not reachable. */
 export async function openPorts({ address, ports, tries }: PortsOrder, guard: Guard, gone: AbortSignal): Promise<PortsAnswer> {
   const open: number[] = [];
-  let waiting = ports.filter((port) => guard(address, port));
+  let waiting = ports.filter((port) => guard(address, port, true));
   let hasWay = waiting.length > 0;
   for (let round = 0; round < tries && waiting.length > 0 && hasWay && !gone.aborted; round++) {
     const again: number[] = [];

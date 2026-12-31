@@ -10,6 +10,8 @@ const URGENT_MINUTES = 2;
 export const TOGETHER = 3;
 const MOST_LISTED = 20;
 const MOST_CHARS = 600;
+const MOST_HEADINGS = 40;
+const MOST_HEADING = 100;
 
 /** From when the next message may go. `sentAt`: what this channel sent within the window, in any order. */
 export function nextAt(sentAt: Date[], isUrgent: boolean, now: Date): Date {
@@ -21,16 +23,32 @@ export function nextAt(sentAt: Date[], isUrgent: boolean, now: Date): Date {
 
 export const sitesIn = ({ data }: Pick<Message, 'data'>): string[] => (Array.isArray(data.watches) ? (data.watches as { site: string }[]).map(({ site }) => site) : []);
 
-/** The oldest first. The kind is the most serious one, so that a telephone still rings for "down". */
+const SERIOUS = ['DOWN', 'REMINDER', 'ATTENTION'] as const;
+const isSerious = ({ kind }: Message): boolean => (SERIOUS as readonly string[]).includes(kind);
+
+/**
+ * What matters stands first and with all its headings, because some channels cut the end off, and changes of a page must not push out that a port is open.
+ * Within that the oldest first. The kind is the most serious one, so that a telephone still rings for "down".
+ */
 export function together(messages: Message[]): Message {
   if (messages.length === 1) return messages[0]!;
-  const kind = (['DOWN', 'REMINDER'] as const).find((wanted) => messages.some((message) => message.kind === wanted)) ?? messages.at(-1)!.kind;
-  const listed = messages.slice(-MOST_LISTED);
+  const kind = SERIOUS.find((wanted) => messages.some((message) => message.kind === wanted)) ?? messages.at(-1)!.kind;
+  // What is over meanwhile needs nobody any more. Only another message about the same sites can say so.
+  const isOver = (message: Message, index: number): boolean => {
+    const sites = sitesIn(message);
+    return sites.length > 0 && messages.slice(index + 1).some((later) => later.kind === 'UP' && sites.every((site) => sitesIn(later).includes(site)));
+  };
+  const isFirst = messages.map((message, index) => isSerious(message) && !isOver(message, index));
+  const [serious, others] = [messages.filter((_, index) => isFirst[index]), messages.filter((_, index) => !isFirst[index])];
+  const room = Math.max(0, MOST_LISTED - serious.length);
+  const listed = [...serious.slice(-MOST_LISTED), ...(room > 0 ? others.slice(-room) : [])];
   const cut = (text: string): string => (text.length > MOST_CHARS ? `${text.slice(0, MOST_CHARS).trimEnd()} ...` : text);
+  const heading = ({ subject }: Message): string => `* ${subject.slice(0, MOST_HEADING)}`;
   const ringing = messages.filter((message) => message.kind === kind).flatMap(({ data }) => (Array.isArray(data.watches) ? data.watches : []));
+  const headings = serious.length > 0 ? `What matters most:\n${serious.slice(-MOST_HEADINGS).map(heading).join('\n')}\n\n` : '';
   return {
-    kind, subject: `${messages.length} messages: ${messages.at(-1)!.subject}`,
-    text: `There was a lot to tell, so this is collected. The newest comes last.\n\n${messages.length > listed.length ? `${messages.length - listed.length} older ones are left out.\n\n` : ''}${listed.map(({ subject, text }) => `* ${subject}\n${cut(text.trim())}`).join('\n\n')}\n`,
+    kind, subject: `${messages.length} messages: ${(serious.at(-1) ?? messages.at(-1)!).subject}`,
+    text: `There was a lot to tell, so this is collected.\n\n${headings}${messages.length > listed.length ? `${messages.length - listed.length} are left out below; the panel has them.\n\n` : ''}${listed.map(({ subject, text }) => `* ${subject}\n${cut(text.trim())}`).join('\n\n')}\n`,
     data: { watches: ringing, messages: listed.map((message) => ({ event: message.kind.toLowerCase(), subject: message.subject, ...message.data })) },
   };
 }

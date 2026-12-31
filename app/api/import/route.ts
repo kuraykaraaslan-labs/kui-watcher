@@ -6,7 +6,7 @@ import { TransferSchema } from '@/modules/transfer/transfer.types';
 import UserSessionNextService from '@/modules/user_session/user_session.next.service';
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const refused = await rateLimit(request, 'api');
+  const refused = await rateLimit(request, 'import');
   if (refused) return refused;
 
   try {

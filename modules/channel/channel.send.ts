@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { createTransport } from 'nodemailer';
 import { serverEnv } from '@/libs/env.server';
 import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
+import { needsTls } from '@/libs/smtp';
 import ChannelMessages from './channel.messages';
 import { orderOf, problemIn } from './channel.orders';
 import type { FetchAnswer, FetchOrder } from '@/modules/fetcher/fetcher.types';
@@ -14,7 +15,7 @@ type Outgoing = Message & { id: string };
 async function sendMail({ to }: ChannelTarget, { id, subject, text }: Outgoing): Promise<void> {
   const { SMTP_URL, MAIL_FROM } = serverEnv();
   if (!SMTP_URL || !MAIL_FROM) throw new Error(ChannelMessages.NO_MAIL_SERVER);
-  const transport = createTransport({ url: SMTP_URL, connectionTimeout: TIMEOUT_MS, greetingTimeout: TIMEOUT_MS, socketTimeout: TIMEOUT_MS });
+  const transport = createTransport({ url: SMTP_URL, requireTLS: needsTls(SMTP_URL), connectionTimeout: TIMEOUT_MS, greetingTimeout: TIMEOUT_MS, socketTimeout: TIMEOUT_MS });
   try {
     // The header keeps out-of-office answers away. The same id at every attempt, so that a mail sent twice can be recognised.
     await transport.sendMail({ from: { name: 'kui-watcher', address: MAIL_FROM }, to, subject, text, messageId: `<${id}@${MAIL_FROM.split('@')[1]}>`, headers: { 'Auto-Submitted': 'auto-generated' } });
@@ -47,13 +48,19 @@ export async function sendTo(kind: ChannelKind, target: ChannelTarget, message: 
   if (problem) throw new Error(target.secret ? problem.replaceAll(target.secret, '***') : problem);
 }
 
+type Chat = { id: number; type?: string; title?: string; username?: string; first_name?: string; last_name?: string };
+/** Anybody can write to a bot and call themselves as they like; the @name is theirs alone. */
+function nameOfChat({ id, type, title, username, first_name: first, last_name: last }: Chat): string {
+  const name = (title ?? [first, last].filter(Boolean).join(' ')) || 'Without a name';
+  return `${name} (${[username ? `@${username}` : 'no @name', type === 'private' || !type ? 'a person' : `a ${type}`, id].join(', ')})`;
+}
+
 /** Who wrote to the bot during the last day: nobody knows the number of their own chat. */
 export async function telegramChats(token: string): Promise<TelegramChat[]> {
   const answer = await ask({ url: `https://api.telegram.org/bot${token}/getUpdates`, followRedirects: false, keepBytes: 500_000 });
   const problem = problemIn('TELEGRAM', answer);
   if (problem) throw new Error(problem.replaceAll(token, '***'));
-  type Chat = { id: number; title?: string; username?: string; first_name?: string; last_name?: string };
   const { result } = JSON.parse(answer.text) as { result: { message?: { chat: Chat }; channel_post?: { chat: Chat }; my_chat_member?: { chat: Chat } }[] };
   const chats = result.flatMap(({ message, channel_post: post, my_chat_member: member }) => (message ?? post ?? member)?.chat ?? []);
-  return [...new Map(chats.map((chat) => [chat.id, { id: String(chat.id), name: (chat.title ?? [chat.first_name, chat.last_name].filter(Boolean).join(' ')) || chat.username || 'Without a name' }])).values()];
+  return [...new Map(chats.map((chat) => [chat.id, { id: String(chat.id), name: nameOfChat(chat) }])).values()];
 }

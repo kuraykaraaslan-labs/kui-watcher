@@ -84,7 +84,9 @@ it('the mail server is away: the message arrives another way, and the failure is
   await (await systemDataSource()).transaction((manager) => IncidentService.wentDown(manager, watch, { since: new Date(), reason: 'TIMEOUT', detail: null }, new Date()));
   await expect.poll(() => calls.length, { timeout: 45_000, interval: 250 }).toBe(1);
   const { body, headers } = calls[0]!;
-  expect(JSON.parse(body)).toMatchObject({ event: 'down', text: expect.stringContaining('because "Mail" does not work'), watches: [{ reason: 'TIMEOUT' }] });
+  // This one is only for others, so it hears that there is something, and not what.
+  expect(JSON.parse(body)).toMatchObject({ event: 'down', text: expect.stringContaining('because "Mail" does not work') });
+  expect(body).not.toMatch(/a\.example|TIMEOUT|site 0/);
   expect(headers['x-watcher-signature']).toBe(`sha256=${createHmac('sha256', secret!).update(`${String(headers['x-watcher-timestamp'])}.${body}`).digest('hex')}`);
   await expect.poll(async () => (await deliveries()).map(({ deliveryStatus, isFallback }) => [deliveryStatus, isFallback])).toEqual([['FAILED', false], ['SENT', true]]);
   expect((await (await systemRepository(Channel)).findOneByOrFail({ channelId })).lastError).toContain('ECONNREFUSED');

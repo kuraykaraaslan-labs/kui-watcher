@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { In, IsNull, MoreThan, type EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
+import { withoutQuery } from '@/libs/hide';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { isUniqueViolation } from '@/libs/typeorm/errors';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
@@ -24,7 +25,10 @@ const SOON_DAYS = 7;
 /** Many strangers at once, for example during an outage, cost one question to the database. */
 const FRESH_MS = 20_000;
 const MOST_KEPT = 200;
-const kept = new Map<string, { at: number; page: Promise<PublicPage | null> }>();
+type Kept = Map<string, { at: number; page: Promise<PublicPage | null> }>;
+// On the process: Next.js loads this file for the pages and for the API, and what is not published any more must be gone from both.
+const shared = globalThis as typeof globalThis & { statusPages?: Kept };
+const kept: Kept = (shared.statusPages ??= new Map());
 
 export default class StatusPageService {
   static async list(): Promise<StatusPageRow[]> {
@@ -66,11 +70,14 @@ export default class StatusPageService {
   static async open(slug: string, now = new Date()): Promise<PublicPage | null> {
     const known = kept.get(slug);
     if (known && now.getTime() - known.at < FRESH_MS) return known.page;
-    if (kept.size >= MOST_KEPT) kept.clear();
-    const page = this.make(slug, now);
-    kept.set(slug, { at: now.getTime(), page });
-    page.catch(() => kept.delete(slug));
-    return page;
+    // The oldest goes first. A name that does not exist is not kept, so asking for many of them pushes no page out for long.
+    if (kept.size >= MOST_KEPT) kept.delete(kept.keys().next().value!);
+    const entry = { at: now.getTime(), page: this.make(slug, now) };
+    kept.delete(slug);
+    kept.set(slug, entry);
+    const forget = (): void => { if (kept.get(slug) === entry) kept.delete(slug); };
+    entry.page.then((page) => { if (!page) forget(); }, forget);
+    return entry.page;
   }
 
   private static async make(slug: string, now: Date): Promise<PublicPage | null> {
@@ -113,7 +120,7 @@ export default class StatusPageService {
           const state: PublicState = sums.downMs > 0 ? 'DOWN' : sums.plannedMs > 0 ? 'MAINTENANCE' : uptime === null ? 'UNKNOWN' : 'UP';
           return { day: dayOf(start), state, uptime: percent(uptime) };
         });
-        return { label, state: stateOf(watch), uptime: percent(uptimeOf(sumUp(own, starts[0]!, now))), address: showsAddresses && watch.watchKind === 'HTTP' ? watch.url : null, days };
+        return { label, state: stateOf(watch), uptime: percent(uptimeOf(sumUp(own, starts[0]!, now))), address: showsAddresses && watch.watchKind === 'HTTP' ? withoutQuery(watch.url) : null, days };
       }),
     };
   }

@@ -3,13 +3,16 @@ import type { DeployerAnswer, Deployment } from './deployer.types';
 /** One that ended so long before a failure is hardly its reason. */
 const JUST_BEFORE_MS = 30 * 60_000;
 /** One that is said to run for so long hangs, and is no excuse any more. */
-const MOST_RUNNING_MS = 30 * 60_000;
+export const MOST_RUNNING_MS = 30 * 60_000;
 /** After it the site is looked at again before anything is said. */
 const SETTLE_MS = 45_000;
+/** The clock of the other program may be a little ahead. What lies further in the future says nothing. */
+const AHEAD_MS = 60_000;
 /** Older knowledge about what runs is worth nothing. */
 const FRESH_MS = 120_000;
 
 export type Known = { answer: DeployerAnswer; seenAt: Date };
+const isWithin = (age: number, most: number): boolean => age > -AHEAD_MS && age < most;
 const endOf = ({ finishedAt }: Deployment): number => (finishedAt ? Date.parse(finishedAt) : Infinity);
 
 /** The deployments of the project that this host belongs to, the newest first. */
@@ -20,7 +23,7 @@ function ofHost({ domains, deployments }: DeployerAnswer, host: string): Deploym
 
 /** Whether the site is being deployed, or was a moment ago. */
 export const isBusy = (known: Known[], host: string, now: Date): boolean => known.some(({ answer, seenAt }) => now.getTime() - seenAt.getTime() < FRESH_MS
-  && ofHost(answer, host).some((one) => (one.status === 'RUNNING' ? now.getTime() - Date.parse(one.startedAt) < MOST_RUNNING_MS : now.getTime() - endOf(one) < SETTLE_MS)));
+  && ofHost(answer, host).some((one) => (one.status === 'RUNNING' ? isWithin(now.getTime() - Date.parse(one.startedAt), MOST_RUNNING_MS) : isWithin(now.getTime() - endOf(one), SETTLE_MS))));
 
 /** The deployment that was going on when it failed, or ended just before. */
 export function deploymentBefore(known: Known[], hosts: string[], failedAt: Date): Deployment | null {

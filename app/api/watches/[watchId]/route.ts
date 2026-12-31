@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { errorResponse, readJson } from '@/libs/api-response';
+import { hideQueries } from '@/libs/hide';
 import { rateLimit } from '@/libs/rate-limit';
 import { PauseWatchDTO, WatchParamsDTO, WatchSettingsDTO } from '@/modules/watch/watch.dto';
 import WatchService from '@/modules/watch/watch.service';
@@ -12,10 +13,11 @@ export async function GET(request: NextRequest, { params }: Context): Promise<Ne
   if (refused) return refused;
 
   try {
-    await UserSessionNextService.authenticateAdminByRequest(request);
+    const { isKey } = await UserSessionNextService.authenticateAdminByRequest(request);
     const target = WatchParamsDTO.safeParse(await params);
     if (!target.success) return NextResponse.json({ message: target.error.issues }, { status: 400 });
-    return NextResponse.json(await WatchService.get(target.data.watchId));
+    const watch = await WatchService.get(target.data.watchId);
+    return NextResponse.json(isKey ? hideQueries(watch) : watch);
   } catch (error) {
     return errorResponse(error);
   }
@@ -26,12 +28,12 @@ export async function PUT(request: NextRequest, { params }: Context): Promise<Ne
   if (refused) return refused;
 
   try {
-    const { session } = await UserSessionNextService.authenticateAdminByRequest(request);
+    const { session, isKey } = await UserSessionNextService.authenticateAdminByRequest(request);
     const target = WatchParamsDTO.safeParse(await params);
     if (!target.success) return NextResponse.json({ message: target.error.issues }, { status: 400 });
     const body = WatchSettingsDTO.safeParse(await readJson(request));
     if (!body.success) return NextResponse.json({ message: body.error.issues }, { status: 400 });
-    await WatchService.change(target.data.watchId, body.data, session.userId);
+    await WatchService.change(target.data.watchId, body.data, session.userId, isKey);
     return NextResponse.json({ updated: true });
   } catch (error) {
     return errorResponse(error);

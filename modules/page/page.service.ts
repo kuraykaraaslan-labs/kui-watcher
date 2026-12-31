@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { serverEnv } from '@/libs/env.server';
+import { unhidden } from '@/libs/hide';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { fetchThroughFetcher, isBrowserAlive, openInBrowser } from '@/modules/fetcher/fetcher.client';
@@ -103,10 +104,11 @@ export default class PageService {
     return watchId;
   }
 
-  static async change(watchId: string, input: PageWatchInput, userId: string, now = new Date()): Promise<void> {
-    refuseSelectors(input);
+  static async change(watchId: string, given: PageWatchInput, userId: string, now = new Date()): Promise<void> {
+    refuseSelectors(given);
     await WatchService.edit(watchId, async (watch, manager) => {
       if (watch.watchKind !== 'PAGE') throw new AppError(WatchMessages.WRONG_KIND, 409);
+      const input = { ...given, url: unhidden(given.url, watch.url) };
       const [rhythm, page] = [rhythmOf(input), settingsOf(input)];
       const reading = ({ parts, leaveOut, browser }: PageSettings): string => JSON.stringify([parts, leaveOut, browser ?? null]);
       // Another text is wanted, so the old one is nothing to compare with. The changes of before stay.

@@ -54,12 +54,12 @@ it('a redirect into the private network is refused, and a changing name does not
   const inside = await serve((_request, response) => { hits++; response.end('secret'); });
   const outside = await serve((request, response) => { response.writeHead(302, { Location: request.url === '/ip' ? `http://127.0.0.1:${inside}/` : `http://rebind.example:${inside}/` }).end(); });
   expect((await fetchIt({ url: `http://127.0.0.1:${outside}/ip` }, only(outside))).failure?.reason).toBe('ADDRESS_REFUSED');
-  // The name is asked once per connection: the answer that was checked is the one that is used.
+  // A name is asked once for the whole order: the answer that was checked is the one that is used.
   let asked = 0;
   const changing: Resolve = async () => (asked++ === 0 ? ['127.0.0.1'] : ['10.0.0.1']);
   const answer = await fetchIt({ url: `http://rebind.example:${outside}/name` }, only(outside), changing);
   expect(answer.failure?.reason).toBe('ADDRESS_REFUSED');
-  expect(asked).toBe(2);
+  expect(asked).toBe(1);
   expect(hits).toBe(0);
 });
 

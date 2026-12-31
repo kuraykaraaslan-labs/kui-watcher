@@ -9,13 +9,14 @@ import ChannelService from '@/modules/channel/channel.service';
 import type { Message } from '@/modules/channel/channel.types';
 import { Channel } from '@/modules/channel/entities/Channel';
 import { Delivery } from '@/modules/channel/entities/Delivery';
+import { MOST_RUNNING_MS } from '@/modules/deployer/deployer.decide';
 import DeployerService from '@/modules/deployer/deployer.service';
 import MaintenanceService from '@/modules/maintenance/maintenance.service';
 import type { Host } from '@/modules/host/entities/Host';
 import { Site } from '@/modules/site/entities/Site';
 import { User } from '@/modules/user/entities/User';
 import { Watch } from '@/modules/watch/entities/Watch';
-import type { CheckReason } from '@/modules/watch/watch.types';
+import { TROUBLES, type CheckReason } from '@/modules/watch/watch.types';
 import TimelineService from '@/modules/timeline/timeline.service';
 import { Incident } from './entities/Incident';
 import { IncidentWatch } from './entities/IncidentWatch';
@@ -44,7 +45,7 @@ export default class IncidentService {
     await this.lock(manager);
     const { watchId, siteId, name, url } = watch;
     const site = await manager.findOneByOrFail(Site, { siteId });
-    const incidentId = (await this.ofParent(manager, watch)) ?? (await this.ofServer(manager, watch, site.hostId, since)) ?? (await this.collecting(manager, site.tags, since, now));
+    const incidentId = (await this.ofParent(manager, watch)) ?? (await this.ofServer(manager, watch, site.hostId, since, reason)) ?? (await this.collecting(manager, site.tags, since, now));
     await manager.insert(IncidentWatch, { incidentWatchId: randomUUID(), incidentId, watchId, siteName: site.name, watchName: name, url, downSince: since, reason, detail });
   }
 
@@ -54,7 +55,9 @@ export default class IncidentService {
     // Who was never told that it was down need not hear that it is up.
     if (!incident?.announcedAt) return;
     const told = await manager.find(Delivery, { where: { incidentId: incident.incidentId, deliveryKind: 'DOWN' }, select: { channelId: true } });
-    const channels = await manager.findBy(Channel, { isActive: true, channelId: In(told.map(({ channelId }) => channelId)) });
+    // One that only stood in for another has not heard what it was about, and does not now.
+    const meant = new Set((await ChannelService.forWatches(manager, incident.watches.flatMap((one) => one.watchId ?? []))).map(({ channel }) => channel.channelId));
+    const channels = (await manager.findBy(Channel, { isActive: true, channelId: In(told.map(({ channelId }) => channelId)) })).filter(({ channelId, tags }) => tags.length === 0 || meant.has(channelId));
     await ChannelService.queue(manager, channels, IncidentMessages.up(this.about(incident)), incident.incidentId, now);
   }
 
@@ -86,7 +89,8 @@ export default class IncidentService {
     return { items: SafeIncidentSchema.array().parse(rows), total };
   }
 
-  static async get(incidentId: string): Promise<IncidentDetails> {
+  /** `isKey`: without what is known of a server, and without what happened around it. */
+  static async get(incidentId: string, isKey = false): Promise<IncidentDetails> {
     const incident = await (await systemRepository(Incident)).findOne({ where: { incidentId }, relations: { watches: true }, order: { watches: { downSince: 'ASC', siteName: 'ASC' } } });
     if (!incident) throw new AppError(IncidentMessages.NOT_FOUND, 404);
     const deliveries = await (await systemRepository(Delivery)).find({ where: { incidentId }, relations: { channel: true }, order: { createdAt: 'ASC' } });
@@ -94,7 +98,7 @@ export default class IncidentService {
     const watchIds = incident.watches.flatMap(({ watchId }) => watchId ?? []);
     return {
       ...IncidentDetailsSchema.parse({ ...incident, deliveries: deliveries.map((delivery) => ({ ...delivery, channelName: delivery.channel.name })) }),
-      help: await this.help(manager, watchIds), before: await TimelineService.around(manager, { incidentId, openedAt: incident.openedAt, watchIds, project: incident.deployment?.project ?? null }),
+      help: await this.help(manager, watchIds, !isKey), before: isKey ? [] : await TimelineService.around(manager, { incidentId, openedAt: incident.openedAt, watchIds, project: incident.deployment?.project ?? null }),
     };
   }
 
@@ -125,14 +129,17 @@ export default class IncidentService {
     return null;
   }
 
-  /** A server that is away, and what is on it, are one incident. The other way round, and for a single service, only if both began together: what is down for days says nothing about today. */
-  private static async ofServer(manager: EntityManager, { watchId, hostId, serverAddress }: Watch, placedAt: string | null, since: Date): Promise<string | null> {
+  /** A server that is away, and what is on it, are one incident. The other way round, and for a single service, only if both began together: what is down for days says nothing about today.
+   * One that was told already takes in only what it explains: another port or key, something new beside a full disk, or a site that only the server itself calls its own is told by itself. */
+  private static async ofServer(manager: EntityManager, { watchId, hostId, serverAddress }: Watch, placedAt: string | null, since: Date, reason: CheckReason | null): Promise<string | null> {
     const [row]: { incidentId: string }[] = await manager.query(
-      `SELECT i."incidentId" FROM "incident_watch" i JOIN "watch" w ON w."watchId" = i."watchId" JOIN "site" s ON s."siteId" = w."siteId" LEFT JOIN "host" h ON h."hostId" = coalesce(w."hostId", $2)
+      `SELECT i."incidentId" FROM "incident_watch" i JOIN "incident" o ON o."incidentId" = i."incidentId" JOIN "watch" w ON w."watchId" = i."watchId" JOIN "site" s ON s."siteId" = w."siteId" LEFT JOIN "host" h ON h."hostId" = coalesce(w."hostId", $2)
        WHERE i."upSince" IS NULL AND w."watchId" <> $1
          AND (w."hostId" = $2 OR (h."hostId" = $5 AND coalesce(w."hostId", s."hostId") = $5) OR (h."hostId" IS NOT NULL AND (h."address" = coalesce(w."serverAddress", $3) OR h."about"->'addresses' ? coalesce(w."serverAddress", $3))))
+         AND (o."announcedAt" IS NULL OR ($6::text IS DISTINCT FROM 'NOT_AGREED' AND NOT coalesce(i."reason", '') = ANY($7) AND (o."acknowledgedAt" IS NULL OR i."reason" = 'SILENT')
+           AND (w."hostId" = $2 OR coalesce(w."hostId", s."hostId") = $5 OR h."address" = coalesce(w."serverAddress", $3))))
          AND (i."reason" = 'SILENT' OR i."downSince" BETWEEN $4::timestamptz - interval '5 minutes' AND $4::timestamptz + interval '5 minutes')
-       ORDER BY i."reason" = 'SILENT' DESC, i."downSince" LIMIT 1`, [watchId, hostId, serverAddress, since, hostId ?? placedAt]);
+       ORDER BY i."reason" = 'SILENT' DESC, i."downSince" LIMIT 1`, [watchId, hostId, serverAddress, since, hostId ?? placedAt, reason, [...TROUBLES]]);
     return row?.incidentId ?? null;
   }
 
@@ -182,7 +189,8 @@ export default class IncidentService {
       incident.deployment = deployment;
       await manager.update(Incident, { incidentId }, { deployment });
     }
-    return isBusy || (!isAsked && now.getTime() - confirmedAt.getTime() < MOST_ASKING_MS);
+    // Deployments that follow each other without an end are no excuse any more.
+    return (isBusy && now.getTime() - confirmedAt.getTime() < MOST_RUNNING_MS) || (!isAsked && now.getTime() - confirmedAt.getTime() < MOST_ASKING_MS);
   }
 
   private static async isWorthWaiting(manager: EntityManager, { watches }: Incident, heldMs: number): Promise<boolean> {
@@ -204,9 +212,9 @@ export default class IncidentService {
   }
 
   /** What was written beside the sites and servers of these watches. */
-  private static async help(manager: EntityManager, watchIds: string[]): Promise<{ name: string; steps: string; notes: string }[]> {
+  private static async help(manager: EntityManager, watchIds: string[], withServers = true): Promise<{ name: string; steps: string; notes: string }[]> {
     const watches = await manager.find(Watch, { where: { watchId: In(watchIds) }, relations: { site: true, server: true }, order: { site: { name: 'ASC' } } });
-    const places = new Map<string, Host | Site>(watches.flatMap(({ site, server }) => [...(server ? [[server.hostId, server] as const] : []), [site.siteId, site] as const]));
+    const places = new Map<string, Host | Site>(watches.flatMap(({ site, server }) => [...(server && withServers ? [[server.hostId, server] as const] : []), [site.siteId, site] as const]));
     return [...places.values()].filter(({ steps, notes }) => steps || notes).map(({ name, steps, notes }) => ({ name, steps, notes }));
   }
 

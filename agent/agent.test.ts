@@ -113,6 +113,8 @@ it('what was refused: ports as counts, and no address of a sender', () => {
   const told = ask("agent.refused_log(given['text'])", { text: [line(23), line(23), line(445), 'IN=eth0 OUT= SRC=198.51.100.7 DPT=80 PROTO=TCP', 'usb 1-1: new device'].join('\n') }) as { ports: string };
   expect(told.ports).toBe('TCP 23 (2), TCP 445 (1)');
   expect(JSON.stringify(told)).not.toContain('198.51');
+  // The name of a file that a user chose is in the same log.
+  expect(ask("agent.refused_log(given['text'])", { text: 'audit: type=1400 apparmor="DENIED" name="/tmp/IN= SRC=x DPT=1 PROTO=T"\n[UFW BLOCK] IN=eth0 SRC=x DPT=1 PROTO=T' })).toEqual({ ports: '', countries: '' });
 });
 
 it('logins: account, key and network, and never an address in full or a command', () => {
@@ -129,21 +131,25 @@ it('logins: account, key and network, and never an address in full or a command'
     ['sudo', '   root : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/bin/sh', '0'],
     ['su', '(to root) bob on pts/1', '0'],
     ['login', 'ROOT LOGIN  ON tty1', '0'],
+    // Words that the user chose, behind those of sudo itself.
+    ['sudo', "   eve : TTY=pts/0 ; PWD=/home/not allowed ; USER=root ; COMMAND=/bin/sh -c 'id # NOT in sudoers'", '1001'],
+    ['pkexec', 'anna: Executing command [USER=root] [TTY=/dev/pts/0] [CWD=/home/anna] [COMMAND=/bin/sh -c secret]', '1000'],
+    ['pkexec', 'anna: Error executing command as another user: Not authorized [USER=root] [TTY=x]', '1000'],
   ];
   expect(ask("[agent.login_of(*one) or None for one in given['lines']]", { lines })).toEqual([
     ['LOGIN', 'root', 'key', 'SHA256:n3m0rQx/abc+DEF', '203.0.113.0/24'], ['LOGIN', 'anna', 'password', '', '2001:db8:1::/48'], ['LOGIN', 'ci', 'key', 'SHA256:one', '203.0.113.0/24'], null, null,
-    ['ROOT', 'anna', 'sudo', '', ''], null, null, null, ['ROOT', 'bob', 'su', '', ''], ['LOGIN', 'root', 'password', '', 'its own screen'],
+    ['ROOT', 'anna', 'sudo', '', ''], null, null, null, ['ROOT', 'bob', 'su', '', ''], ['LOGIN', 'root', 'password', '', 'its own screen'], ['ROOT', 'eve', 'sudo', '', ''], ['ROOT', 'anna', 'pkexec', '', ''], null,
   ]);
-  expect(ask("[bool(agent.REFUSED.match(one[1])) for one in given['lines']]", { lines })).toEqual([false, false, false, false, true, false, false, true, false, false, false]);
+  expect(ask("[bool(agent.REFUSED.match(agent.says_first(one[1]))) for one in given['lines']]", { lines })).toEqual([false, false, false, false, true, false, false, true, false, false, false, false, false, false]);
 });
 
 it('logins of one hour are one, and the next look goes on where the last one ended', () => {
   const at = Date.UTC(2026, 11, 30, 10, 5) * 1000;
   const line = (minutes: number, message: string, identifier = 'sshd') => JSON.stringify({ __CURSOR: `c${minutes}`, __REALTIME_TIMESTAMP: String(at + minutes * 60e6), SYSLOG_IDENTIFIER: identifier, _UID: '0', MESSAGE: message });
   const accepted = 'Accepted password for root from 203.0.113.77 port 1 ssh2';
-  const script = `[setattr(agent, 'listing', lambda command, *more: [asked.append(command), given['texts'][len(asked) - 1]][1]), [agent.logins(kept, given['now']) for _ in given['texts']], [one[one.index('--after-cursor') + 1] if '--after-cursor' in one else None for one in asked]][1:]`;
+  const script = `[setattr(agent, 'journal', lambda command, *more: [asked.append(command), given['texts'][len(asked) - 1]][1]), [agent.logins(kept, given['now']) for _ in given['texts']], [one[one.index('--after-cursor') + 1] if '--after-cursor' in one else None for one in asked]][1:]`;
   const call = `(lambda asked, kept: ${script})([], {})`;
-  const [seen, cursors] = ask(call, { now: at / 1e6 + 7_200, texts: [[line(0, accepted), line(5, accepted), line(90, 'Failed password for x from 198.51.100.1 port 1 ssh2'), '{broken'].join('\n'), line(100, accepted), null] }) as [[{ at: string }[] | null, number][], (string | null)[]];
+  const [seen, cursors] = ask(call, { now: at / 1e6 + 7_200, texts: [[line(0, accepted), line(5, accepted), line(90, 'Failed password for x from 198.51.100.1 port 1 ssh2'), '{broken'], [line(100, accepted)], null] }) as [[{ at: string }[] | null, number][], (string | null)[]];
   expect(cursors).toEqual([null, 'c90', 'c100']);
   expect(seen.map(([events, refused]) => [events?.map((one) => one.at) ?? null, refused])).toEqual([[['2026-12-30T10:05:00Z'], 1], [['2026-12-30T10:05:00Z', '2026-12-30T11:45:00Z'], 1], [null, 0]]);
 });
@@ -153,11 +159,14 @@ it('of commands and rules only the program, and a mark that shows another one', 
   expect(told[0]).toBe('/usr/bin/backup');
   expect(told[1]).toMatch(/^\/usr\/bin\/dump \([0-9a-f]{6}\)$/);
   expect(told[1]).not.toBe(told[3]);
+  // A word that is no program stays here: it could be a part of a password.
+  const hard = ask(`[agent.program_in(one).split(' (')[0] for one in given['commands']]`, { commands: ['PASS="first second third" /usr/bin/backup', '$HOME/bin/push.sh secret', '"/my own/tool" secret', 'test -x /usr/sbin/cron || ( cd / && run-parts --report /etc/cron.daily )', "/usr/bin/tool 'secret", `/${'x'.repeat(600)}`, '[ -x /a ] && if [ ! -d /b ]; then /usr/lib/php/clean; fi'] }) as string[];
+  expect(hard).toEqual(['/usr/bin/backup', 'a command', 'a command', 'run-parts', 'a command', 'a command', '/usr/lib/php/clean']);
   const files = {
     '/etc/sudoers': '# a comment\nDefaults\tenv_reset\nroot ALL=(ALL:ALL) ALL\n%sudo   ALL=(ALL:ALL) ALL\ndeploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart web, \\\n /usr/bin/tool --password=secret\n@include /etc/more\n', '/etc/more': 'eve ALL=(ALL) NOPASSWD: ALL\n',
     '/etc/passwd': 'root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1::/usr/sbin:/usr/sbin/nologin\nanna:x:1000:1000:Anna,,,:/home/anna:/bin/bash\neve:x:0:100::/:/usr/sbin/nologin\nweb:x:33:33::/var/www:/usr/sbin/nologin\n', '/etc/group': 'root:x:0:\nsudo:x:27:anna\ndocker:x:99:anna,web\n', '/etc/shadow': 'root:*:19000:0:99999:7:::\nanna:$y$j9T$secret:20000:0:99999:7:::\n',
   };
-  const read = `setattr(agent, 'read', lambda path, default='': given['files'].get(path, default))`;
+  const read = `setattr(agent, 'read', lambda path, default='', most=0: given['files'].get(path, default))`;
   const [, rules, who] = ask(`[${read}, agent.sudo_rules(), agent.accounts()]`, { files }) as [null, Record<string, string>, Record<string, string>];
   expect(Object.keys(rules).map((rule) => rule.replace(/\([0-9a-f]{6}\)/g, '(mark)'))).toEqual(['Defaults env_reset', 'root ALL=(ALL:ALL) ALL', '%sudo ALL=(ALL:ALL) ALL', 'deploy ALL=(root) NOPASSWD: /usr/bin/systemctl (mark), /usr/bin/tool (mark)', 'eve ALL=(ALL) NOPASSWD: ALL']);
   expect(who).toEqual({ root: 'is root, may sign in, in root, no password', anna: 'may sign in, in docker, sudo, password of 2024-10-04', eve: 'is root, has no shell, no password', web: 'has no shell, in docker, no password' });
@@ -167,7 +176,7 @@ it('of commands and rules only the program, and a mark that shows another one', 
 it('keys by their fingerprint, with the names of their limits', () => {
   const key = 'AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f';
   const text = `# ssh-ed25519 ${key} old\nssh-ed25519 ${key} anna@home\nrestrict,command="/bin/x --token secret",from="10.0.0.0/8" ssh-ed25519 ${key} ci\n`;
-  const [, , found] = ask(`[setattr(agent, 'listing', lambda *_: None), setattr(agent, 'read', lambda path, default='': given['text'] if path == '/root/.ssh/authorized_keys' else default), agent.keys()]`, { text }) as [null, null, Record<string, string>];
+  const [, , found] = ask(`[setattr(agent, 'listing', lambda *_: None), setattr(agent, 'read', lambda path, default='', most=0: given['text'] if path == '/root/.ssh/authorized_keys' else default), agent.keys()]`, { text }) as [null, null, Record<string, string>];
   expect(Object.entries(found).map(([name, value]) => [name.replace(/SHA256:[\w+/]{43}/, 'PRINT'), value])).toEqual([['PRINT of root', 'ssh-ed25519 and ssh-ed25519, limited by command, from, restrict']]);
 });
 
@@ -198,7 +207,7 @@ it('Caddy: a request that went through two handlers is one', () => {
 });
 
 it('how long the battery lasts: only while it is used up, as the battery or the UPS says it', () => {
-  const power = (files: Record<string, string>) => ask(`[setattr(agent.glob, 'glob', lambda *_: ['/p/BAT0', '/p/AC']), setattr(agent, 'read', lambda path, default='': given['files'].get(path, default)), agent.power()][2]`, { files: { '/p/BAT0/type': 'Battery\n', '/p/AC/type': 'Mains', '/p/BAT0/capacity': '50', ...files } });
+  const power = (files: Record<string, string>) => ask(`[setattr(agent.glob, 'glob', lambda *_: ['/p/BAT0', '/p/AC']), setattr(agent, 'read', lambda path, default='', most=0: given['files'].get(path, default)), agent.power()][2]`, { files: { '/p/BAT0/type': 'Battery\n', '/p/AC/type': 'Mains', '/p/BAT0/capacity': '50', ...files } });
   const away = { '/p/AC/online': '0', '/p/BAT0/status': 'Discharging', '/p/BAT0/energy_now': '30000000', '/p/BAT0/power_now': '-15000000' };
   expect(power({ '/p/AC/online': '1', '/p/BAT0/status': 'Charging' })).toEqual({ battery: 50, onBattery: 0 });
   expect(power(away)).toEqual({ battery: 50, onBattery: 1, batteryLeft: 7_200 });
@@ -212,4 +221,78 @@ it('how long the battery lasts: only while it is used up, as the battery or the 
 
 it('time of the processor of a container: hundredths of a second, so that its growth is percent', () => {
   expect(ask("[agent.cpu_spent('usage_usec 2500000\\nuser_usec 1'), agent.cpu_spent('')]")).toEqual([250, null]);
+});
+
+it('what other users of the server wrote into the log does not count and does not stop anything', () => {
+  const at = Date.UTC(2026, 11, 30, 10, 5) * 1000;
+  const root = 'anna : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/bin/sh';
+  const entry = (number: number, more: object) => JSON.stringify({ __CURSOR: `c${number}`, __REALTIME_TIMESTAMP: String(at + number), SYSLOG_IDENTIFIER: 'sudo', _UID: '1000', MESSAGE: root, ...more });
+  const lines = [entry(1, { _EXE: '/usr/bin/logger' }), entry(2, {}), entry(3, { SYSLOG_IDENTIFIER: ['sudo', 'su'], _UID: '0' }), entry(4, { _EXE: '/usr/bin/logger', MESSAGE: 'x : 3 incorrect password attempts ; TTY=pts/0' }), '[]', entry(5, { _EXE: '/usr/bin/sudo' }), entry(6, { MESSAGE: [1, 2] })];
+  const [events, refused, cursor] = ask(`(lambda kept: [setattr(agent, 'journal', lambda *_: given['lines']), *agent.logins(kept, given['now']), kept['logins']['cursor']][1:])({})`, { lines, now: at / 1e6 + 60 }) as [{ account: string }[], number, string];
+  expect([events.map((one) => one.account), refused, cursor]).toEqual([['anna'], 0, 'c6']);
+  const many = [...Array.from({ length: 300 }, (_, index) => ({ kind: 'ROOT', id: `r${index}`, at: `2026-12-30T11:${index}` })), { kind: 'LOGIN', id: 'one', at: '2026-12-30T10:00' }];
+  const newest = ask("agent.newest_of(given['many'])", { many }) as { id: string }[];
+  expect([newest.length, newest[0]?.id]).toEqual([200, 'one']);
+});
+
+it('a log that does not end is read in parts, and an endless file or a pipe not at all', () => {
+  const [some, whole, wrong, missing] = ask(`[len(agent.journal(['yes', 'x' * 99], 10, 1_000_000)), agent.journal(['printf', 'a\\nb\\n'], 5), agent.journal(['false'], 5), agent.journal(['there-is-no-such-program'], 5)]`) as [number, string[], null, null];
+  expect(some).toBeGreaterThan(9_000);
+  expect(some).toBeLessThan(12_000);
+  expect([whole, wrong, missing]).toEqual([['a', 'b', ''], null, null]);
+  expect(ask(`(lambda folder: [agent.os.mkfifo(folder + '/pipe'), agent.read(folder + '/pipe', 'no'), agent.read('/dev/zero', 'no'), agent.read('/etc/passwd', '', 4)][1:])(__import__('tempfile').mkdtemp())`)).toEqual(['no', 'no', 'root']);
+});
+
+it('many keys of one account and very long lists do not make the report too long, and still show a change', () => {
+  const text = Array.from({ length: 4_000 }, (_, index) => `ssh-ed25519 ${Buffer.from(`key${index}`).toString('base64')} x`).join('\n');
+  const found = (more: string) => (ask(`[setattr(agent, 'listing', lambda *_: None), setattr(agent, 'read', lambda path, default='', most=0: given['text'] if path == '/root/.ssh/authorized_keys' else default), agent.keys()]`, { text: text + more }) as unknown[])[2] as Record<string, string>;
+  const [before, after] = [found(''), found('\nssh-ed25519 AAAA y')];
+  expect(Object.keys(before)).toHaveLength(201);
+  expect(before['More keys of root']).toMatch(/^3800 \(/);
+  expect(after['More keys of root']).not.toBe(before['More keys of root']);
+  const lists = { LONG: Object.fromEntries(Array.from({ length: 5_000 }, (_, index) => [`${index} ${'é'.repeat(200)}`, 'y'.repeat(400)])), KEYS: { one: 'x' } };
+  const kept = ask("agent.within(given['lists'], 600_000)", { lists }) as Record<string, Record<string, string>>;
+  expect(JSON.stringify(kept).length).toBeLessThan(600_000);
+  expect(kept.KEYS).toEqual({ one: 'x' });
+  // The watcher refuses a report with a longer name, and counts these letters twice.
+  const long = Object.entries((ask("agent.within(given['lists'], 600_000)", { lists: { JOBS: { ['a'.repeat(900)]: '', ['😀'.repeat(400)]: '😀'.repeat(290) } } }) as Record<string, Record<string, string>>).JOBS!);
+  expect(long).toHaveLength(2);
+  for (const [name, value] of long) expect([name.length <= 500, value.length <= 300]).toEqual([true, true]);
+  expect(kept.LONG!['More lines than can be shown']).toMatch(/^\d+ \([0-9a-f]{6}\)$/);
+});
+
+it('no number that JSON does not know, and no password of Redis for a stranger on its port', () => {
+  expect(ask("[agent.number('nan'), agent.number('inf'), agent.number('1.5'), agent.item('a', 'b', None, {'x': float('nan'), 'y': 2})['values']]")).toEqual([null, null, 1.5, { y: 2 }]);
+  const settings = { redis: { password: 'secret' } };
+  const call = "[agent.redis({6379: {4242}}, {}, given['settings'])[0]['problem'], agent.is_of({0}), agent.is_of({4242}), agent.is_of({4242}, '4242'), agent.is_of(set())]";
+  const [problem, ...others] = ask(`[setattr(agent, 'talk', None), ${call}][1]`, { settings }) as [string, ...boolean[]];
+  expect(problem).toContain('was not sent');
+  expect(others).toEqual([true, false, true, false]);
+});
+
+it('a service that answers one byte at a time has only as long as all others', () => {
+  const server = `import socket, threading, time
+line = socket.create_server(('127.0.0.1', 0))
+def drip():
+    one, _ = line.accept()
+    try:
+        while True: one.sendall(b'x'); time.sleep(0.05)
+    except OSError: pass
+threading.Thread(target=drip, daemon=True).start()
+begin = time.monotonic()
+try: agent.talk(('127.0.0.1', line.getsockname()[1]), b'', 1000, 0.5)
+except OSError: pass
+result = time.monotonic() - begin`;
+  expect(ask("(lambda names: [exec(given['server'], names), names['result']][1])({'agent': agent})", { server })).toBeLessThan(1.5);
+});
+
+it('a file of a package that somebody changed does not pass for the one of the package', () => {
+  const script = `(lambda folder: [
+    open(folder + '/same', 'w').write('as it came'), open(folder + '/other', 'w').write('and more'),
+    setattr(agent, 'listing', lambda command, *_: '' if 'list-unit-files' in command else None), setattr(agent, 'changed_at', lambda path: 1),
+    setattr(agent, 'read', lambda path, default='', most=0: default), setattr(agent, 'packages_of', lambda paths: {path: 'tool' for path in paths}),
+    setattr(agent.glob, 'glob', lambda pattern, **_: [folder + '/same', folder + '/other'] if pattern == '/etc/cron.daily/*' else []),
+    setattr(agent, 'as_packed', lambda paths: {path: ['tool', agent.hashlib.md5(b'as it came').hexdigest()] for path in paths}),
+    [value for _, value in sorted(agent.jobs_and_starts(agent.Cache(), 1)[0].items())]][-1])(__import__('tempfile').mkdtemp())`;
+  expect(ask(script)).toEqual([expect.stringMatching(/^changed after the package tool \([0-9a-f]{8}\)$/), 'of the package tool']);
 });

@@ -25,17 +25,18 @@ More files or folders: `"files": ["/etc/my-app"]` in `/etc/kui-watcher-agent/con
 **Tried in a test machine, 31 December 2026:** a new account, its new key and its first login were told together after 1 minute 41 seconds.
 
 **Notes**
-- Logins come from the log of systemd (`sshd`, `login`, `sudo`, `su`), the first time of the last seven days: these count as known. The same login within an
+- Logins come from the log of systemd (`sshd`, `login`, `sudo`, `su`, `pkexec`), the first time of the last seven days: these count as known. The same login within an
   hour is one. Only the network leaves the server (/24, or /48 for IPv6), never the address, and of `sudo` never the command.
 - A network counts as known for the whole server, not for each account, or a journey would be many messages. A sign-in by password is a line of its own.
 - Failed logins are a count of the last hour. Ten times the usual, and at least 200, is worth a message; choose "Refused logins" under "Found on it".
 - Of a command in `sudo` or `cron` only the program is told, with a mark of six characters that shows when the rest is another one.
-- A file or unit that is as its package brought it says so instead of a checksum, so updates are no change. A new unit or timer of a package is one message, no incident.
+- A file, unit or cron script that is as its package brought it says so instead of a checksum, so updates are no change. A new unit or timer of a package is one message, no incident.
   Tools that write settings by themselves, such as kui-deployer for the web server, are told: name them under "Left out" of the watch if that is too much.
 - **Known holes** need no list of our own: a package that waits from the security archive has a repair, and it counts if a program that others reach has loaded it.
   It is told after a day, because updates of the night need that long. Programs that still run an older version are told after a week. How bad a hole is, is not known.
 - Blocklists are asked by DNS. Some of them do not answer through large public name servers; each has to know its own test entry first, or it is left out. Only IPv4.
   SPF is read, but not followed into other domains.
 - The look back comes on Mondays at nine to e-mail channels with "Summaries", and says what was new and what is still open.
+- Messages name ports without their address, and only how many holes there are; which ones is on the page of the server.
 - Not seen: units and jobs of single users of systemd, one-time jobs of `at`, programs changed on the disk outside of the listed folders, and servers without the log of systemd.
 - The ordinary week was played through in a test (one message: the look back). A real week is still to come.

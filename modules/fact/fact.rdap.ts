@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { storable } from '@/libs/storable';
 import type { FetchAnswer, FetchOrder } from '@/modules/fetcher/fetcher.types';
 
 /** The list of the IANA: which registry answers for which ending. */
@@ -12,7 +13,7 @@ type Ask = (order: FetchOrder) => Promise<FetchAnswer>;
 export type Registration = { kind: 'ENDS'; at: Date; registeredAt: Date | null } | { kind: 'GONE' } | { kind: 'UNKNOWN'; detail: string } | { kind: 'FAILED'; answer: FetchAnswer };
 
 let known: { until: number; services: Map<string, string> } | null = null;
-const parsed = <T extends z.ZodType>(schema: T, text: string): z.output<T> | null => { try { return schema.parse(JSON.parse(text)); } catch { return null; } };
+const parsed = <T extends z.ZodType>(schema: T, text: string): z.output<T> | null => { try { return schema.parse(storable(JSON.parse(text))); } catch { return null; } };
 
 export async function registrationOf(name: string, ask: Ask, now = Date.now()): Promise<Registration> {
   if (!known || known.until <= now) {

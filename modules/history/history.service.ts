@@ -1,5 +1,6 @@
 import 'server-only';
 import { In, IsNull, MoreThan, MoreThanOrEqual, type EntityManager } from 'typeorm';
+import { hideQuery } from '@/libs/hide';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { Incident } from '@/modules/incident/entities/Incident';
 import MaintenanceService from '@/modules/maintenance/maintenance.service';
@@ -97,9 +98,9 @@ export default class HistoryService {
         .map(({ day, uptime, upMs, downMs, plannedMs, unknownMs, medianMs, p95Ms }) => [day, uptime === null ? null : Number((uptime * 100).toFixed(5)), seconds(upMs), seconds(downMs), seconds(plannedMs), seconds(unknownMs), medianMs, p95Ms])]);
   }
 
-  static async incidentsAsCsv(): Promise<string> {
+  static async incidentsAsCsv(isKey = false): Promise<string> {
     const incidents = await (await systemRepository(Incident)).find({ relations: { watches: true }, order: { openedAt: 'DESC' }, take: 5_000 });
     return csv([['Incident', 'Site', 'Watch', 'Address', 'Down since', 'Up since', 'Reason', 'Detail', 'Note'],
-      ...incidents.flatMap(({ incidentId, note, watches }) => watches.map(({ siteName, watchName, url, downSince, upSince, reason, detail }) => [incidentId, siteName, watchName, url, downSince.toISOString(), upSince?.toISOString() ?? null, reason ? REASONS[reason] : null, detail, note]))]);
+      ...incidents.flatMap(({ incidentId, note, watches }) => watches.map(({ siteName, watchName, url, downSince, upSince, reason, detail }) => [incidentId, siteName, watchName, isKey ? hideQuery(url) : url, downSince.toISOString(), upSince?.toISOString() ?? null, reason ? REASONS[reason] : null, detail, note]))]);
   }
 }

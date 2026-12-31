@@ -22,7 +22,8 @@ export function opinionOf(looks: Look[], isAnybodyThere: boolean, startedAt: Dat
   const isOpen = looks.some((look) => look.checkResult === null && age(look) < PATIENCE_MS);
   const isAsked = !isOpen && (!newest[0] || age(newest[0]) >= ASK_EVERY_MS);
   const answered = newest.find(({ checkResult }) => checkResult !== null);
-  if (answered?.checkResult === 'FAILED') return { opinion: 'SAME', isAsked: false };
+  // All places are asked in the same moment, so of that moment every answer counts, and one that sees the failure is enough.
+  if (answered && looks.some(({ askedAt, checkResult }) => checkResult === 'FAILED' && askedAt >= answered.askedAt)) return { opinion: 'SAME', isAsked: false };
   // Asked, and no answer came in time or the place had no network: we are alone.
   if (!isOpen && newest[0] && (newest[0].checkResult === null || newest[0].checkResult === 'NOT_MEASURED') && now.getTime() - newest[0].askedAt.getTime() < 2 * PATIENCE_MS) return { opinion: 'NOBODY', isAsked };
   const isFresh = answered !== undefined && answered.checkResult !== 'NOT_MEASURED' && startedAt.getTime() - answered.askedAt.getTime() < FRESH_MS;

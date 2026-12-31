@@ -118,7 +118,7 @@ export class WatchKeeper {
         if (source.respectRobots && watchKind !== 'RELEASE' && !await this.robots.allows(url)) verdict = { result: 'FAILED', reason: 'ROBOTS', detail: PageMessages.ROBOTS };
         else {
           // While something is being confirmed, "nothing new" would be no answer.
-          const seen = await lookAt(watchKind, url, source, watch.pageMemory?.pending ? null : watch.pageMemory, (order) => fetchThroughFetcher(order, this.shutdown));
+          const seen = await lookAt(watchKind, url, source, watch.pageMemory?.pending ? null : watch.pageMemory, (order) => fetchThroughFetcher(order, this.shutdown), source.respectRobots ? (one) => this.robots.allows(one) : undefined);
           answer = seen.answer;
           outcome = await digestSource(watch, seen, startedAt);
           verdict = outcome.verdict;
@@ -203,8 +203,7 @@ export class WatchKeeper {
         ...base, checkId: randomUUID(), checkResult: verdict?.result ?? 'NOT_MEASURED', reason: verdict ? verdict.reason : whyNot.reason, detail: verdict ? verdict.detail : whyNot.detail,
         nameMs: answer?.steps.name ?? null, connectMs: answer?.steps.connect ?? null, tlsMs: answer?.steps.tls ?? null, firstByteMs: answer?.steps.firstByte ?? null, totalMs: ms,
         statusCode: answer?.status ?? null,
-        // PostgreSQL takes no NUL in a text.
-        evidence: isFirstFailure && answer ? JSON.parse(JSON.stringify({ url: answer.url, step: answer.failure?.step ?? null, headers: answer.headers, text: answer.text }).replaceAll('\\u0000', '')) : null,
+        evidence: isFirstFailure && answer ? { url: answer.url, step: answer.failure?.step ?? null, headers: answer.headers, text: answer.text } : null,
       });
     });
   }

@@ -14,9 +14,11 @@ it('only addresses of the internet are public', () => {
 
 it('an exception is one address with one port', () => {
   const guard = createGuard(['10.0.0.5:8080', '[fd00::5]:443']);
-  expect([guard('10.0.0.5', 8080), guard('fd00::5', 443), guard('10.0.0.5', 80), guard('10.0.0.6', 8080), guard('1.1.1.1', 22)]).toEqual([true, true, false, false, true]);
+  expect([guard('10.0.0.5', 8080, true), guard('fd00::5', 443, true), guard('10.0.0.5', 80, true), guard('10.0.0.6', 8080, true), guard('1.1.1.1', 22, false)]).toEqual([true, true, false, false, true]);
+  // Not for a host that somebody else named; only this machine under its public address is open to all anyway.
+  expect([guard('10.0.0.5', 8080, false), guard('fd00::5', 443, false), createGuard(['1.1.1.1:443'])('1.1.1.1', 443, false)]).toEqual([false, false, true]);
 });
 
 it('the machine itself is refused under every address it has', () => {
-  for (const { address } of Object.values(networkInterfaces()).flatMap((list) => list ?? [])) expect(createGuard([])(address, 80), address).toBe(false);
+  for (const { address } of Object.values(networkInterfaces()).flatMap((list) => list ?? [])) expect(createGuard([])(address, 80, true), address).toBe(false);
 });

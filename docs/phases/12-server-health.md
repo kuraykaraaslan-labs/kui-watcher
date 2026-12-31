@@ -53,6 +53,9 @@ that were found there; choose those that matter. `curl … | sudo bash -s -- --r
 
 `python3 /usr/local/lib/kui-watcher-agent/agent.py show` prints what is sent.
 
+The password of Redis goes only through its own socket, or to a port that belongs to `root`, `redis` or `valkey`. If it runs as somebody else, name that
+account: `"redis": { "password": "…", "user": "…" }`.
+
 **Tried on 31 December 2026** in a test machine (Ubuntu 24.04, 2 slow emulated processors):
 - nginx stopped: told after 54 seconds. A disk that filled by 1% a minute: told at 77%. OpenVPN stopped: 91 seconds. A silent peer: 4.6 minutes.
   PostgreSQL with all connections in use: within a minute.

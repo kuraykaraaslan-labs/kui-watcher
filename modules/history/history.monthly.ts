@@ -44,23 +44,29 @@ export async function tellMonth(now = new Date()): Promise<void> {
     if (await manager.existsBy(Delivery, { deliveryKind: 'MONTHLY', createdAt: MoreThanOrEqual(dueAt) })) return;
     const channels = await manager.findBy(Channel, { isActive: true, isMonthly: true, channelKind: 'EMAIL' });
     if (channels.length === 0) return;
-    const watches = (await manager.find(Watch, { relations: { site: true }, where: { isPaused: false } })).filter(({ watchKind, health }) => !isPublished(watchKind) && (!health || health.topic === 'REPORTS'));
+    const all = await manager.find(Watch, { relations: { site: true }, where: { isPaused: false } });
+    const watches = all.filter(({ watchKind, health }) => !isPublished(watchKind) && (!health || health.topic === 'REPORTS'));
     const spans = await HistoryService.spans(watches.map(({ watchId }) => watchId), from);
     const known = watches.filter(({ watchId }) => spans.get(watchId)!.some(({ since }) => since < to));
     if (known.length === 0) return;
-    const ids = known.map(({ watchId }) => watchId);
-    const speeds: { watchId: string; medianMs: number }[] = await manager.query(`SELECT "watchId", round(percentile_cont(0.5) WITHIN GROUP (ORDER BY "medianMs"))::int AS "medianMs" FROM "check_day" WHERE "startsAt" >= $1 AND "startsAt" < $2 AND "watchId" = ANY($3) AND "medianMs" IS NOT NULL GROUP BY 1`, [from, to, ids]);
-    const count = async (sql: string): Promise<number> => (await manager.query(sql, [from, to]) as { n: number }[])[0]!.n;
-    const lines = known.map(({ watchId, name, site, watchKind }): MonthLine => {
-      const own = spans.get(watchId)!;
-      const sums = sumUp(own, from, to);
-      return {
-        name: oneLine(`${site.name}, ${name}`), uptime: uptimeOf(sums), downMs: sums.downMs, failures: own.filter(({ kind, since, until }) => kind === 'DOWN' && since < to && (!until || until > from)).length,
-        medianMs: watchKind === 'HTTP' ? speeds.find((row) => row.watchId === watchId)?.medianMs ?? null : null,
-      };
-    });
-    const message = monthMessage(new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: tz }).format(from), lines,
-      await count('SELECT count(*)::int AS n FROM "incident" WHERE "openedAt" >= $1 AND "openedAt" < $2'), await count('SELECT count(*)::int AS n FROM "page_change" WHERE "foundAt" >= $1 AND "foundAt" < $2'), PANEL_URL);
-    await ChannelService.queue(manager, channels, message, null, now);
+    const speeds: { watchId: string; medianMs: number }[] = await manager.query(`SELECT "watchId", round(percentile_cont(0.5) WITHIN GROUP (ORDER BY "medianMs"))::int AS "medianMs" FROM "check_day" WHERE "startsAt" >= $1 AND "startsAt" < $2 AND "watchId" = ANY($3) AND "medianMs" IS NOT NULL GROUP BY 1`, [from, to, known.map(({ watchId }) => watchId)]);
+    const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: tz }).format(from);
+    // Each channel hears only of what it is for, as with every other message.
+    for (const { channel, watchIds } of await ChannelService.forWatches(manager, all.map(({ watchId }) => watchId))) {
+      const own = new Set(watchIds);
+      const lines = known.filter(({ watchId }) => own.has(watchId)).map(({ watchId, name, site, watchKind }): MonthLine => {
+        const times = spans.get(watchId)!;
+        const sums = sumUp(times, from, to);
+        return {
+          name: oneLine(`${site.name}, ${name}`), uptime: uptimeOf(sums), downMs: sums.downMs, failures: times.filter(({ kind, since, until }) => kind === 'DOWN' && since < to && (!until || until > from)).length,
+          medianMs: watchKind === 'HTTP' ? speeds.find((row) => row.watchId === watchId)?.medianMs ?? null : null,
+        };
+      });
+      if (lines.length === 0 || !channels.some(({ channelId }) => channelId === channel.channelId)) continue;
+      const count = async (sql: string): Promise<number> => (await manager.query(sql, [from, to, watchIds]) as { n: number }[])[0]!.n;
+      const incidents = await count('SELECT count(*)::int AS n FROM "incident" i WHERE "openedAt" >= $1 AND "openedAt" < $2 AND EXISTS (SELECT 1 FROM "incident_watch" w WHERE w."incidentId" = i."incidentId" AND w."watchId" = ANY($3))');
+      const changes = await count('SELECT count(*)::int AS n FROM "page_change" WHERE "foundAt" >= $1 AND "foundAt" < $2 AND "watchId" = ANY($3)');
+      await ChannelService.queue(manager, [channel], monthMessage(month, lines, incidents, changes, PANEL_URL), null, now);
+    }
   });
 }

@@ -21,6 +21,7 @@ import { openHeaders } from '@/modules/watch/watch.headers';
 import WatchService from '@/modules/watch/watch.service';
 import { FILE_VERSION, type ImportResult, type TransferFile, type TransferWatch } from './transfer.types';
 
+const LOCK = 7_301_003;
 type Common = Pick<WatchSettingsForm, 'name' | 'rhythm' | 'intervalSeconds' | 'schedule' | 'timeZone'>;
 
 /** As it would be entered in the form of its kind. */
@@ -55,6 +56,9 @@ export default class TransferService {
   /** All or nothing. What is there already stays as it is, so the same file can be read twice. */
   static async import({ sites, watches }: TransferFile, userId: string, now = new Date()): Promise<ImportResult> {
     return (await systemDataSource()).transaction(async (manager) => {
+      // Each of them holds a connection and much memory, so there is one at a time.
+      const [{ isFree }] = await manager.query('SELECT pg_try_advisory_xact_lock($1) AS "isFree"', [LOCK]) as [{ isFree: boolean }];
+      if (!isFree) throw new AppError('Another import is running. Try again when it is done.', 409);
       const result: ImportResult = { added: 0, skipped: [], needHeaders: [], newJobs: [], missingChannels: [] };
       for (const { name, tags, steps, notes } of sites) {
         const siteId = await WatchService.siteFor(manager, name, tags);
@@ -79,8 +83,8 @@ export default class TransferService {
         const [watchId, dependsOnId] = [ids.get(id)!, dependsOn && ids.get(dependsOn)];
         if (!dependsOnId) continue;
         await manager.update(Watch, { watchId }, { dependsOnId });
-        await WatchService.refuseRing(manager, watchId, dependsOnId);
       }
+      await WatchService.refuseRings(manager);
       result.added = added.length;
       result.missingChannels = [...new Set(result.missingChannels)];
       await AuditLogService.record({ userId, action: 'WATCHES_IMPORTED', target: `${result.added} watches`, detail: `${result.skipped.length} were there already` }, manager);

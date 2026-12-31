@@ -26,4 +26,12 @@ it('several become one, and "down" stays "down"', () => {
   const all = together([message('DOWN', 'a'), message('UP', 'a'), message('SLOW', 'b')]);
   expect(all).toMatchObject({ kind: 'DOWN', subject: '3 messages: b SLOW', data: { watches: [{ site: 'a' }], messages: [{ event: 'down' }, { event: 'up' }, { event: 'slow' }] } });
   expect(all.text.length).toBeLessThan(2_200);
+  // What went down again, or never came back, still stands first.
+  expect(together([message('DOWN', 'a'), message('UP', 'a'), message('DOWN', 'a'), message('SLOW', 'b')]).subject).toBe('4 messages: a DOWN');
+  expect(together([message('DOWN', 'a'), message('UP', 'b')]).subject).toBe('2 messages: a DOWN');
+  // A night full of changes does not hide what is serious, even where only the beginning is sent.
+  const night = together([message('ATTENTION', 'server'), message('DOWN', 'shop'), ...Array.from({ length: 60 }, () => message('CHANGE', 'page'))]);
+  expect(night.text.slice(0, 300)).toContain('* server ATTENTION\n* shop DOWN');
+  expect([night.kind, (night.data.messages as unknown[]).length]).toEqual(['DOWN', 20]);
+  expect(night.text).toContain('42 are left out below');
 });

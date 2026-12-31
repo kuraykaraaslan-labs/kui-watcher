@@ -27,18 +27,25 @@ export function requireSso(): SsoSettings {
 }
 
 let keys = new Map<string, KeyObject>();
+let readAt = 0;
 let askedAt = 0;
+let asking: Promise<void> | null = null;
+
+async function askForKeys(issuer: string): Promise<void> {
+  // Also after a failure: a site that is away is not asked by every token.
+  askedAt = Date.now();
+  const response = await fetch(`${issuer}/sso/jwks`, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`The keys could not be read: ${response.status}`);
+  const set = KeySetSchema.parse(await response.json());
+  keys = new Map(set.keys.map((key) => [key.kid, createPublicKey({ key: key as JsonWebKey, format: 'jwk' })]));
+  readAt = Date.now();
+}
 
 async function keyOf(kid: string, issuer: string): Promise<KeyObject> {
-  const age = Date.now() - askedAt;
-  if (age > KEYS_FOR_MS || (!keys.has(kid) && age > ASK_AGAIN_MS)) {
-    const response = await fetch(`${issuer}/sso/jwks`, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (!response.ok) throw new Error(`The keys could not be read: ${response.status}`);
-    const set = KeySetSchema.parse(await response.json());
-    keys = new Map(set.keys.map((key) => [key.kid, createPublicKey({ key: key as JsonWebKey, format: 'jwk' })]));
-    askedAt = Date.now();
-  }
-  const key = keys.get(kid);
+  const isOld = (): boolean => Date.now() - readAt > KEYS_FOR_MS;
+  // Many tokens at once wait for one answer.
+  if ((isOld() || !keys.has(kid)) && (asking || Date.now() - askedAt > ASK_AGAIN_MS)) await (asking ??= askForKeys(issuer).finally(() => { asking = null; }));
+  const key = isOld() ? undefined : keys.get(kid);
   if (!key) throw new Error('The token names an unknown key');
   return key;
 }

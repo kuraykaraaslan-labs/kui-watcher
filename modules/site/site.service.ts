@@ -1,6 +1,7 @@
 import 'server-only';
 import type { EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
+import { withoutQuery } from '@/libs/hide';
 import { isUniqueViolation } from '@/libs/typeorm/errors';
 import { systemDataSource } from '@/libs/typeorm';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
@@ -13,10 +14,12 @@ import { Site } from './entities/Site';
 import type { AddSitesInput, SiteDetails, SiteInput } from './site.dto';
 import SiteMessages from './site.messages';
 
-/** Without a name of its own, the address as people say it: "example.com" or "example.com/shop". */
-function nameOf(address: string): string {
+/** Without a name of its own, the address as people say it: "example.com" or "example.com/shop". What stands behind "?" may be a key, so there it is a number. */
+async function nameOf(manager: EntityManager, address: string): Promise<string> {
   const { host, pathname, search } = new URL(address);
-  return `${host}${pathname === '/' && !search ? '' : pathname}${search}`.slice(0, 200);
+  const name = `${host}${pathname === '/' && !search ? '' : pathname}`.slice(0, 190);
+  for (let number = 2; search; number++) if (!await manager.existsBy(Site, { name: `${name} ${number}` })) return `${name} ${number}`;
+  return name;
 }
 
 export default class SiteService {
@@ -25,11 +28,11 @@ export default class SiteService {
     return (await systemDataSource()).transaction(async (manager) => {
       const skipped: string[] = [];
       for (const { url, name: given } of addresses) {
-        const name = given ?? nameOf(url);
         if (await manager.existsBy(Watch, { url })) {
-          skipped.push(name);
+          skipped.push(given ?? withoutQuery(url).replace(/^https?:\/\/|\/$/g, ''));
           continue;
         }
+        const name = given ?? await nameOf(manager, url);
         const { raw } = await manager.createQueryBuilder().insert().into(Site).values({ name, tags }).orIgnore().returning('"siteId"').execute();
         const [row] = raw as { siteId: string }[];
         if (!row) {
@@ -37,7 +40,7 @@ export default class SiteService {
           continue;
         }
         await WatchService.insert(manager, row.siteId, WatchSettingsDTO.parse({ ...rhythm, name: 'Is it up?', url }));
-        await AuditLogService.record({ userId, action: 'SITE_ADDED', target: name.split('?')[0]! }, manager);
+        await AuditLogService.record({ userId, action: 'SITE_ADDED', target: name }, manager);
       }
       return { added: addresses.length - skipped.length, skipped };
     });

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import { parseExpression } from 'cron-parser';
-import { In, IsNull, type EntityManager } from 'typeorm';
+import { In, type EntityManager } from 'typeorm';
 import { serverEnv } from '@/libs/env.server';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import ChannelService from '@/modules/channel/channel.service';
@@ -136,9 +136,13 @@ function dueBefore(tell: PageTell, now: Date): Date {
 /** The collected messages: at nine in the morning, each day or on Mondays, on the clock of TIME_ZONE. */
 export async function tellCollected(now = new Date()): Promise<void> {
   await (await systemDataSource()).transaction(async (manager) => {
-    const waiting = await manager.find(PageChange, { where: { toldAt: IsNull() }, relations: { watch: { site: true } }, order: { foundAt: 'ASC' }, take: 1_000 });
-    const due = waiting.filter(({ foundAt, watch }) => foundAt < dueBefore((watch.page ?? watch.source)?.tell ?? 'NOW', now));
-    if (due.length === 0) return;
+    // Chosen by the database, so that many that wait for Monday do not stand before those of today.
+    const ids: { changeId: string }[] = await manager.query(
+      `SELECT c."changeId" FROM "page_change" c JOIN "watch" w USING ("watchId") WHERE c."toldAt" IS NULL
+         AND c."foundAt" < CASE coalesce(w."page"->>'tell', w."source"->>'tell', 'NOW') WHEN 'DAILY' THEN $1::timestamptz WHEN 'WEEKLY' THEN $2::timestamptz ELSE $3::timestamptz END
+       ORDER BY c."foundAt" LIMIT 1000`, [dueBefore('DAILY', now), dueBefore('WEEKLY', now), now]);
+    if (ids.length === 0) return;
+    const due = await manager.find(PageChange, { where: { changeId: In(ids.map(({ changeId }) => changeId)) }, relations: { watch: { site: true } }, order: { foundAt: 'ASC' } });
     for (const { channel, watchIds } of await ChannelService.forWatches(manager, [...new Set(due.map(({ watchId }) => watchId))])) {
       const changes = due.filter(({ watchId }) => watchIds.includes(watchId)).map((change) => ({ ...change, siteName: change.watch.site.name, watchName: change.watch.name, url: change.watch.url }));
       await ChannelService.queue(manager, [channel], PageMessages.collected(changes, (changeId) => linkOf(`/changes/${changeId}`), linkOf('/changes')), null, now);

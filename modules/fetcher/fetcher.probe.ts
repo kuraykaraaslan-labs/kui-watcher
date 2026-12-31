@@ -3,11 +3,12 @@ import type { Socket } from 'node:net';
 import { isIP } from 'node:net';
 import { connect as connectTls, type PeerCertificate, type TLSSocket } from 'node:tls';
 import { certificateProblem, checkedAddresses, connectTo, failureOf, FetchError, opened } from './fetcher.fetch';
-import type { Guard } from './fetcher.guard';
+import { isPublicAddress, type Guard } from './fetcher.guard';
 import { type Certificate, type FetchStep, type ProbeAnswer, type ProbeOrder, type RecordType } from './fetcher.types';
 
 const PROBE_SECONDS = 15;
 const MOST_GREETING = 500;
+const NOT_PUBLIC = 'an address that is not public';
 
 /** From "Dec 31 23:59:59 2026 GMT". Null if there is no certificate. */
 export function certificateOf(socket: TLSSocket): Certificate | null {
@@ -61,7 +62,8 @@ export async function probe(order: ProbeOrder, guard: Guard, stopped: AbortSigna
   let step: FetchStep = 'NAME';
   let socket: Socket | undefined;
   try {
-    if (order.kind === 'DNS') answer.records = await recordsOf(order.host, order.type, signal);
+    // Where the own network keeps its machines is nothing to show, not even to who may add watches.
+    if (order.kind === 'DNS') answer.records = (await recordsOf(order.host, order.type, signal)).map((record) => (isIP(record) && !isPublicAddress(record) && !guard(record, 0, true) ? NOT_PUBLIC : record));
     else {
       const { host, port } = order;
       const checked = await checkedAddresses(host, port, guard, signal);

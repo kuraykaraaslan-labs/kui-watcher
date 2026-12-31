@@ -27,7 +27,8 @@ it('the panel knows which processes work, and an orderly end shows at once', asy
 
   worker.child.kill('SIGTERM');
   expect(await worker.ended).toBe(0);
-  expect(await health()).toMatchObject({ code: 503, status: 'down', worker: 'down' });
+  // The answer is kept for a second.
+  await expect.poll(health, { timeout: 3_000 }).toMatchObject({ code: 503, status: 'down', worker: 'down' });
   fetcher.child.kill('SIGTERM');
   expect(await fetcher.ended).toBe(0);
 }, 40_000);
@@ -36,7 +37,7 @@ it('a process that was killed counts as down within a minute', async () => {
   for (const name of ['worker', 'fetcher'] as const) await ProcessService.beat(name);
   expect(await ProcessService.alive()).toHaveLength(2);
   await (await systemDataSource()).query(`UPDATE "process_heartbeat" SET "seenAt" = now() - interval '45 seconds' WHERE "name" = 'worker'`);
-  expect(await health()).toMatchObject({ code: 503, worker: 'down', fetcher: 'ok' });
+  await expect.poll(health, { timeout: 3_000 }).toMatchObject({ code: 503, worker: 'down', fetcher: 'ok' });
 });
 
 it('only one worker works at a time', async () => {

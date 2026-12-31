@@ -4,7 +4,6 @@ const HostMessages = {
   NOT_FOUND: 'This server no longer exists.',
   EXISTS: 'Another server has this name already.',
   WRONG_TOKEN: 'This token is not valid.',
-  TOO_LARGE: 'This report is too large.',
   UNKNOWN_TOPIC: 'The server does not report one of these any more. Load the page again.',
   NOT_THIS_STATE: 'This changed since the page was loaded. Look at it again.',
   NOT_ITS_ADDRESS: (address: string): string => `${address} does not belong to this server, as far as its agent knows.`,

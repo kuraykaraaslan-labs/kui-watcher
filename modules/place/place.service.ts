@@ -37,6 +37,8 @@ const SILENT_MS = 600_000;
 const AGAIN_SECONDS = 5;
 const DAY_MS = 86_400_000;
 const KEEP_MS = 14 * DAY_MS;
+const shared = globalThis as typeof globalThis & { placesWaiting?: Map<string, symbol> };
+const waiting = (shared.placesWaiting ??= new Map());
 const placesLink = (): string => `${serverEnv().PANEL_URL.replace(/\/$/, '')}/settings/places`;
 const presentSince = (now: Date): Date => new Date(now.getTime() - AWAY_SECONDS * 1000);
 
@@ -101,21 +103,25 @@ export default class PlaceService {
   }
 
   /** Waits a while for something to do, so that a place far away begins within half a second. */
-  static async work({ placeId }: Place, { version, canTell, canWait }: z.output<typeof AskDTO>, gone: AbortSignal): Promise<{ tasks: Task[]; isWell: boolean }> {
+  static async work({ placeId, tokenHash }: Place, { version, canTell, canWait }: z.output<typeof AskDTO>, gone: AbortSignal): Promise<{ tasks: Task[]; isWell: boolean }> {
     await (await systemRepository(Place)).update({ placeId }, { seenAt: new Date(), version, canTell });
     const { status } = await HealthService.check();
     const until = Date.now() + (canWait ? HOLD_SECONDS * 1000 : 0);
     let tasks: Task[] = [];
-    while (!gone.aborted && status === 'ok' && (tasks = await this.take(placeId, new Date())).length === 0 && Date.now() < until) await sleep(LOOK_EVERY_MS);
+    // One question waits for each place. A later one takes its turn, for example after a restart there.
+    const turn = Symbol(placeId);
+    waiting.set(placeId, turn);
+    while (!gone.aborted && waiting.get(placeId) === turn && status === 'ok' && (tasks = await this.take(placeId, tokenHash, new Date())).length === 0 && Date.now() < until) await sleep(LOOK_EVERY_MS);
+    if (waiting.get(placeId) === turn) waiting.delete(placeId);
     return { tasks, isWell: status === 'ok' };
   }
 
-  private static async take(placeId: string, now: Date): Promise<Task[]> {
+  private static async take(placeId: string, tokenHash: string, now: Date): Promise<Task[]> {
     const checks = await systemRepository(PlaceCheck);
     const [rows] = await checks.query(
       `UPDATE "place_check" SET "takenAt" = $2 WHERE "placeCheckId" IN (
-         SELECT "placeCheckId" FROM "place_check" WHERE "placeId" = $1 AND "takenAt" IS NULL AND "askedAt" > $3 ORDER BY "askedAt" LIMIT $4 FOR UPDATE SKIP LOCKED
-       ) RETURNING "placeCheckId", "watchId"`, [placeId, now, new Date(now.getTime() - STALE_MS), MOST_TASKS]) as [{ placeCheckId: string; watchId: string }[], number];
+         SELECT "placeCheckId" FROM "place_check" WHERE "placeId" = $1 AND "takenAt" IS NULL AND "askedAt" > $3 AND EXISTS (SELECT 1 FROM "place" p WHERE p."placeId" = $1 AND p."tokenHash" = $5) ORDER BY "askedAt" LIMIT $4 FOR UPDATE SKIP LOCKED
+       ) RETURNING "placeCheckId", "watchId"`, [placeId, now, new Date(now.getTime() - STALE_MS), MOST_TASKS, tokenHash]) as [{ placeCheckId: string; watchId: string }[], number];
     if (rows.length === 0) return [];
     const watches = await (await systemRepository(Watch)).findBy({ watchId: In(rows.map(({ watchId }) => watchId)) });
     return rows.flatMap(({ placeCheckId, watchId }) => { const watch = watches.find((one) => one.watchId === watchId); return watch ? [taskOf(watch, placeCheckId)] : []; });

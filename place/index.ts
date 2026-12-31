@@ -1,6 +1,7 @@
 import { createTransport } from 'nodemailer';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { placeEnv } from '@/libs/env.place';
+import { needsTls } from '@/libs/smtp';
 import { logger } from '@/libs/logger';
 import { guardedFetch } from '@/modules/fetcher/fetcher.fetch';
 import { createGuard } from '@/modules/fetcher/fetcher.guard';
@@ -51,7 +52,7 @@ async function main(): Promise<void> {
   let isTold = false;
   async function tell(subject: string, text: string): Promise<boolean> {
     if (!SMTP_URL) { logger.warn(subject); return true; }
-    const transport = createTransport({ url: SMTP_URL, connectionTimeout: MAIL_MS, greetingTimeout: MAIL_MS, socketTimeout: MAIL_MS });
+    const transport = createTransport({ url: SMTP_URL, requireTLS: needsTls(SMTP_URL), connectionTimeout: MAIL_MS, greetingTimeout: MAIL_MS, socketTimeout: MAIL_MS });
     try {
       await transport.sendMail({ from: { name: 'kui-watcher, the other place', address: MAIL_FROM }, to: MAIL_TO, subject, text: `${text}\n\n${PANEL_URL}\n`, headers: { 'Auto-Submitted': 'auto-generated' } });
       logger.info(`Mail sent: ${subject}`);

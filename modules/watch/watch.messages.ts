@@ -9,6 +9,7 @@ const WatchMessages = {
   IS_PAUSED: 'This watch is paused. Let it go on first.',
   FETCHER_AWAY: 'The fetcher does not answer, so nothing can be tried.',
   WRONG_KIND: 'This watch is of another kind.',
+  IS_LINKED: 'A status page links this address. Sign in to the panel to change it.',
   RING: 'A watch cannot depend on itself, also not through others.',
   VALUE_MISSING: 'A header without a value was not stored before. Enter its value.',
   OTHER_HOST: 'The address leads to another server now. Enter the values of the headers again, so that they are not sent there by mistake.',

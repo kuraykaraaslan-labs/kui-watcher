@@ -106,7 +106,7 @@ it('a server without a network for 15 minutes, with a site on it: one message, a
   let isBroken = false;
   const site = await add(await serve('21', (request, response) => { if (isBroken) request.socket.destroy(); else response.end('x'); }), { intervalSeconds: 86_400 });
   await look(new Date());
-  await (await systemRepository(Watch)).update({ watchId: site }, { serverAddress: '203.0.113.7' });
+  await (await systemRepository(Watch)).update({ watchId: site }, { serverAddress: '198.51.100.1' });
   const begin = Date.now() - 20 * MINUTE;
   for (let i = 0; i < 3; i++) { await send(hostId, new Date(begin + i * MINUTE), [reportAt(new Date(begin + i * MINUTE))]); await look(new Date(begin + i * MINUTE)); }
   const lastSeen = begin + 2 * MINUTE;

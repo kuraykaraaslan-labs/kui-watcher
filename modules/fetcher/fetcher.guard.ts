@@ -31,12 +31,17 @@ function isOwnAddress(address: string): boolean {
   return own.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
 }
 
-export type Guard = (address: string, port: number) => boolean;
+/** `isOrdered`: the owner named this host, and not a page or an answer that leads there. */
+export type Guard = (address: string, port: number, isOrdered: boolean) => boolean;
 
-/** `allowed` are exact "address:port" pairs from the settings file of the server, IPv6 in brackets. */
+/**
+ * A private exception counts only for the host that the owner named, or every watched site could send us to it. An exception with a public
+ * address is this machine itself, which everybody reaches anyway.
+ * `allowed` are exact "address:port" pairs from the settings file of the server, IPv6 in brackets.
+ */
 export function createGuard(allowed: string[]): Guard {
   const exceptions = new Set(allowed);
   // Asked once now: a unit that forbids the question ends here, and not at every site.
   networkInterfaces();
-  return (address, port) => exceptions.has(`${isIP(address) === 6 ? `[${address}]` : address}:${port}`) || (isPublicAddress(address) && !isOwnAddress(address));
+  return (address, port, isOrdered) => (exceptions.has(`${isIP(address) === 6 ? `[${address}]` : address}:${port}`) && (isOrdered || isPublicAddress(address))) || (isPublicAddress(address) && !isOwnAddress(address));
 }

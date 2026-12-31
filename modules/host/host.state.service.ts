@@ -20,13 +20,18 @@ const SEEN_AGAIN_MS = 3_600_000;
 
 /** What the owner agreed to, how it is now, and what is between them. */
 export default class HostStateService {
-  /** Rules and ports are what an attacker would like to know, so it is noted who looked, once an hour. */
+  /** Rules, ports and logins are what an attacker would like to know, so it is noted who looked, once an hour. */
+  static async noteSeen(hostNames: string[], userId: string, now = new Date()): Promise<void> {
+    const manager = (await systemDataSource()).manager;
+    for (const target of new Set(hostNames)) if (!await manager.existsBy(AuditLog, { userId, action: 'SECURITY_SEEN', target, createdAt: MoreThan(new Date(now.getTime() - SEEN_AGAIN_MS)) })) await AuditLogService.record({ userId, action: 'SECURITY_SEEN', target });
+  }
+
   static async list(hostId: string, topic: string | null, userId: string, now = new Date()): Promise<HostStateRow[]> {
     const manager = (await systemDataSource()).manager;
     const host = await this.find(manager, hostId);
     const states = await manager.findBy(HostState, { hostId });
     const watches = await manager.findBy(Watch, { hostId });
-    if (!await manager.existsBy(AuditLog, { userId, action: 'SECURITY_SEEN', target: host.name, createdAt: MoreThan(new Date(now.getTime() - SEEN_AGAIN_MS)) })) await AuditLogService.record({ userId, action: 'SECURITY_SEEN', target: host.name });
+    await this.noteSeen([host.name], userId, now);
     const linesFor = (name: string): Lines => states.find((state) => state.topic === name)?.lines ?? {};
     const rows: HostStateRow[] = [];
     for (const name of Object.keys(STATES)) {

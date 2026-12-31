@@ -6,6 +6,7 @@ import { decryptSecret, encryptSecret, hashToken, randomToken } from '@/libs/cry
 import { serverEnv } from '@/libs/env.server';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
+import AuditLogService from '@/modules/audit_log/audit_log.service';
 import HistoryService from '@/modules/history/history.service';
 import IncidentService from '@/modules/incident/incident.service';
 import { HTTP } from '@/modules/page/page.decide';
@@ -87,6 +88,16 @@ export default class FactService {
     const watch = await (await systemRepository(Watch)).findOneBy({ watchId });
     if (!watch?.beatSecret) throw new AppError(WatchMessages.NOT_FOUND, 404);
     return `${serverEnv().PANEL_URL.replace(/\/$/, '')}/api/beat/${this.beatSecretOf(watch)}`;
+  }
+  /** Whoever knew the old address cannot call any more, and neither can the job until it knows the new one. */
+  static async renewBeat(watchId: string, userId: string): Promise<string> {
+    const secret = randomToken();
+    await WatchService.edit(watchId, async (watch, manager) => {
+      if (!watch.beatSecret) throw new AppError(WatchMessages.NOT_FOUND, 404);
+      await manager.update(Watch, { watchId }, { beatHash: hashToken(secret), beatSecret: encryptSecret(secret, contextOf(watchId)) });
+      await AuditLogService.record({ userId, action: 'BEAT_CHANGED', target: watch.name }, manager);
+    });
+    return this.beatAddress(watchId);
   }
   static beatSecretOf({ watchId, beatSecret }: Pick<Watch, 'watchId' | 'beatSecret'>): string | null {
     return beatSecret && decryptSecret(beatSecret, contextOf(watchId));
