@@ -6,6 +6,7 @@ import { PNG } from 'pngjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGuard } from '@/modules/fetcher/fetcher.guard';
 import { differenceOf, printOf } from './browser.print';
+import { isPicture } from '@/modules/picture/picture.webp';
 import { openPage } from './browser.open';
 import type { BrowserOrder } from './browser.types';
 
@@ -54,6 +55,16 @@ describe.skipIf(!path)('a page in the browser', () => {
     expect(asked).toContain('/big.png');
     expect((await open({ region: '#gone' })).page!.isMissing).toBe(true);
   }, 90_000);
+
+  it('gives a small picture of what a visitor sees first, with its images', async () => {
+    const asked: string[] = [];
+    const { open } = await site((request, response) => { asked.push(request.url!); html('<title>x</title><style>body{margin:0;height:9000px;background:linear-gradient(#a00,#00a)}</style><img src="/big.png"><video src="/film.mp4" autoplay></video><script>fetch("/never")</script>')(request, response); });
+    const answer = await open({ look: true });
+    expect(answer).toMatchObject({ failure: null, status: 200, page: null, address: '127.0.0.1' });
+    expect(isPicture(Buffer.from(answer.shot!, 'base64'))).toBe(true);
+    expect(asked).toContain('/big.png');
+    expect(asked).not.toContain('/film.mp4');
+  }, 60_000);
 
   it('cannot reach a private address, in any way', async () => {
     const seen: string[] = [];

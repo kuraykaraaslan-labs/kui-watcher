@@ -4,11 +4,16 @@ import CheckService from '@/modules/check/check.service';
 import { LookDTO, PageWatchDTO, type PageWatchForm } from '@/modules/page/page.dto';
 import { PageChange } from '@/modules/page/entities/PageChange';
 import PageService from '@/modules/page/page.service';
+import { Picture } from '@/modules/picture/entities/Picture';
+import PictureService from '@/modules/picture/picture.service';
+import { isPicture } from '@/modules/picture/picture.webp';
+import { Site } from '@/modules/site/entities/Site';
+import { Watch } from '@/modules/watch/entities/Watch';
 import { WatchKeeper } from '@/modules/watch/watch.keeper';
 import WatchService from '@/modules/watch/watch.service';
 import { testAddress } from './integration-env';
 import { createAdmin } from './user';
-import { serve, start, startFetcher, watchOf } from './world';
+import { add, serve, start, startFetcher, watchOf } from './world';
 
 /** With a real browser, if there is one: BROWSER_PATH=/path/to/chrome-headless-shell */
 const { BROWSER_PATH } = process.env;
@@ -39,8 +44,8 @@ it.skipIf(!BROWSER_PATH)('a page without any text in its HTML, and a chart, are 
   expect(await PageService.look(LookDTO.parse({ url: `${address}/`, browser: { waitFor: '#app' } }))).toMatchObject({ problem: null, title: 'Shop', lines: ['What the shop says: tea costs 4 TL'], needsBrowser: false });
 
   const { userId } = await createAdmin();
-  const add = (more: Partial<PageWatchForm>) => PageService.add(PageWatchDTO.parse({ name: 'Page', url: `${address}/`, ...more }), userId);
-  const ids = [await add({ browser: {}, siteName: 'Text' }), await add({ browser: { region: '#chart', tolerance: 5 }, siteName: 'Chart' })];
+  const addPage = (more: Partial<PageWatchForm>) => PageService.add(PageWatchDTO.parse({ name: 'Page', url: `${address}/`, ...more }), userId);
+  const ids = [await addPage({ browser: {}, siteName: 'Text' }), await addPage({ browser: { region: '#chart', tolerance: 5 }, siteName: 'Chart' })];
   const keeper = new WatchKeeper(new AbortController().signal);
   const look = async () => { for (const id of ids) await WatchService.checkNow(id); for (let i = 0; i < ids.length; i++) { await keeper.round(); await keeper.settled(); } };
   const changes = async () => (await systemRepository(PageChange)).find({ relations: { watch: { site: true } }, order: { foundAt: 'ASC' } });
@@ -58,3 +63,50 @@ it.skipIf(!BROWSER_PATH)('a page without any text in its HTML, and a chart, are 
   expect(pictures.map(({ watch, addedText }) => [watch.site.name, addedText.slice(0, 20)])).toEqual([['Chart', '[Picture of #chart: ']]);
   expect(asked.filter((url) => url === '/robots.txt').length).toBe(2);
 }, 150_000);
+
+it.skipIf(!BROWSER_PATH)('shows how a page looks now, and renews that after a change', async () => {
+  const state = { isWell: true, asked: [] as (string | undefined)[] };
+  const address = await serve('23', (request, response) => {
+    if (request.url === '/') state.asked.push(request.headers['x-key'] as string | undefined);
+    response.setHeader('Content-Type', 'text/html');
+    if (state.isWell) response.end('<h1>Welcome</h1>'); else request.socket.destroy();
+  });
+  const browser = start('browser/index.ts', { BROWSER_SOCKET, BROWSER_PATH, FETCHER_ALLOWED_TARGETS: testAddress('23'), LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH });
+  await expect.poll(browser.output, { timeout: 15_000 }).toContain('Browser process started');
+  const watchId = await add(`${address}/`);
+  const watches = await systemRepository(Watch);
+  let now = new Date();
+  const round = () => PictureService.round(() => now);
+  const view = async () => (await WatchService.get(watchId)).picture!;
+  const later = (hours: number) => { now = new Date(now.getTime() + hours * 3_600_000); };
+
+  // Not before it is known to work.
+  await round();
+  expect(await view()).toEqual({ takenAt: null, problem: null, isPossible: true });
+  await expect(PictureService.bytes(watchId)).rejects.toThrow('no picture');
+  await watches.update({ watchId }, { watchState: 'UP', stateSince: new Date(now.getTime() - 1_000) });
+  await round();
+  const first = now.toISOString();
+  expect(await view()).toEqual({ takenAt: first, problem: null, isPossible: true });
+  expect(isPicture(await PictureService.bytes(watchId))).toBe(true);
+
+  // Again after a day, a deployment, or when it is back; not in between.
+  const asked = state.asked.length;
+  later(1); await round();
+  expect(state.asked.length).toBe(asked);
+  await PictureService.renew([(await watchOf(watchId)).host], now); await round();
+  expect((await view()).takenAt).toBe(now.toISOString());
+  later(25); await round();
+  const good = now.toISOString();
+  expect((await view()).takenAt).toBe(good);
+
+  // One that fails keeps the old one and says so.
+  state.isWell = false;
+  later(25); await round();
+  expect(await view()).toEqual({ takenAt: good, problem: expect.stringMatching(/./) as string, isPossible: true });
+  // Another address is another page.
+  await watches.update({ watchId }, { url: `${address}/other` });
+  expect((await view()).takenAt).toBeNull();
+  await (await systemRepository(Site)).delete({ siteId: (await watchOf(watchId)).siteId });
+  expect(await (await systemRepository(Picture)).count()).toBe(0);
+}, 90_000);

@@ -91,6 +91,8 @@ export type SafeWatch = z.infer<typeof SafeWatchSchema>;
 type AsText<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] extends Date | null ? string | null : T[K] };
 export type WatchRow = AsText<SafeWatch>;
 type WithSite = WatchRow & { site: { siteId: string; name: string; tags: string[] } };
-export type WatchDetails = WithSite & { sample: Sample | null };
+/** The newest picture of its page. The time is also the version of it. */
+export type PictureView = { takenAt: string | null; problem: string | null; /** Without the browser there are none. */ isPossible: boolean };
+export type WatchDetails = WithSite & { sample: Sample | null; picture: PictureView | null };
 /** One line of the list, with the last checks, the oldest first. */
-export type WatchListRow = WithSite & { recent: { result: CheckResult; ms: number | null }[] };
+export type WatchListRow = WithSite & { recent: { result: CheckResult; ms: number | null }[]; picture: PictureView | null };

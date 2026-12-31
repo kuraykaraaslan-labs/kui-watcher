@@ -17,6 +17,7 @@ import { HostCharts } from '@/modules/host/ui/HostCharts';
 import { StateCards } from '@/modules/host/ui/StateCards';
 import { SiteDialog } from '@/modules/site/ui/SiteDialog';
 import { SiteNotes } from '@/modules/site/ui/SiteNotes';
+import { PictureCard } from '@/modules/picture/ui/PictureCard';
 import { PlacesTable } from '@/modules/place/ui/PlacesTable';
 import { RecentChanges } from '@/modules/page/ui/RecentChanges';
 import { SOURCE_NAMES } from '@/modules/source/source.types';
@@ -114,6 +115,7 @@ export function WatchDetail({ watchId }: { watchId: string }) {
           { label: 'Tags', value: site.tags.length > 0 ? <span className="flex flex-wrap gap-1">{site.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</span> : null, hidden: site.tags.length === 0 },
         ]} />
       </Card>
+      {watch.picture && <PictureCard watchId={watchId} name={site.name} url={watch.url} picture={watch.picture} />}
       <SiteNotes key={`${site.siteId} ${dialog}`} siteId={site.siteId} />
       {watch.health && !WITHOUT_VALUES.includes(watch.health.topic) && <HostCharts hostId={watch.health.hostId} topics={[watch.health.topic]} title="Values" />}
       {watch.health && Object.hasOwn(STATES, watch.health.topic) && <StateCards hostId={watch.health.hostId} topic={watch.health.topic} />}

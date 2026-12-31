@@ -8,6 +8,7 @@
 - [x] Wait for a part to appear; click away a cookie notice named by the owner; block images, fonts and video.
 - [x] A screenshot with every change; optional comparison of a region of the picture, with a tolerance.
 - [x] The shortest interval is 15 minutes.
+- [x] Each watched site and page shows a picture of how it looks now (wish of 31 December 2026).
 
 **Done when**
 - [ ] A page without any text in its HTML is followed correctly for a week.
@@ -24,5 +25,11 @@
 - A part that is compared as a picture is reduced to 48 x 48 average colours. It takes part in the comparison as a line of text, so
   confirmation, rules and messages are the same as for text.
 - Text in frames and in shadow DOM is not read; such a part can be compared as a picture.
+- **The picture of now** (`modules/picture`): what a visitor sees first, 1280 x 800, kept as WebP of 960 x 600 in `watch_picture`, only the newest one.
+  It is taken without the headers of the watch and without signing in, so a page behind a login shows its login. Only of a page that is up; the
+  one before stays while it is down. Again after a change that was found on the same site, a deployment, when the site is back, and at least once a day.
+  A try that fails is repeated after an hour.
+- The browser makes the picture small itself, so nothing outside of its sandbox decodes what a stranger drew. The worker only looks at the first
+  bytes: a WebP of exactly this size, at most 600 KB. It takes one at a time, behind the checks that wait for the browser.
 - **Not done yet:** a week with a real page. One page at a time, a fresh profile, the limits and the rules of the fetcher are tested; the user, the unit with its sandbox and the
   firewall have not run on a server so far, so that task stays open.

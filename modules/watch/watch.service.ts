@@ -10,6 +10,7 @@ import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
 import type { FetchAnswer, FetchOrder } from '@/modules/fetcher/fetcher.types';
 import HistoryService from '@/modules/history/history.service';
 import IncidentService from '@/modules/incident/incident.service';
+import PictureService from '@/modules/picture/picture.service';
 import { Site } from '@/modules/site/entities/Site';
 import { Watch } from './entities/Watch';
 import { judge, wantedTexts, type Verdict } from './watch.decide';
@@ -18,7 +19,7 @@ import { closeHeaders, completeHeaders, openHeaders } from './watch.headers';
 import WatchMessages from './watch.messages';
 import type { Rhythm } from './watch.rhythm';
 import { firstRegular } from './watch.schedule';
-import { SAMPLE_CHARS, SafeWatchSchema, type CheckResult, type HttpSettings, type SafeWatch, type Sample } from './watch.types';
+import { SAMPLE_CHARS, SafeWatchSchema, type CheckResult, type HttpSettings, type PictureView, type SafeWatch, type Sample } from './watch.types';
 
 /** How many of the last checks the list shows. */
 const RECENT = 30;
@@ -39,7 +40,7 @@ export function orderOf(url: string, settings: HttpSettings, headers: Record<str
 }
 
 export default class WatchService {
-  static async list(): Promise<(WatchWithSite & { recent: { result: CheckResult; ms: number | null }[] })[]> {
+  static async list(): Promise<(WatchWithSite & { recent: { result: CheckResult; ms: number | null }[]; picture: PictureView | null })[]> {
     const repository = await systemRepository(Watch);
     const watches = await repository.find({ relations: { site: true }, order: { site: { name: 'ASC' }, name: 'ASC' } });
     const rows: { watchId: string; result: CheckResult; ms: number | null }[] = await repository.query(
@@ -47,12 +48,13 @@ export default class WatchService {
        CROSS JOIN LATERAL (SELECT "checkResult", "totalMs", "startedAt" FROM "check" WHERE "watchId" = w."watchId" ORDER BY "startedAt" DESC LIMIT $1) c ORDER BY c."startedAt"`, [RECENT]);
     const recent = new Map<string, { result: CheckResult; ms: number | null }[]>();
     for (const { watchId, result, ms } of rows) recent.set(watchId, [...(recent.get(watchId) ?? []), { result, ms }]);
-    return watches.map((watch) => ({ ...withSite(watch), recent: recent.get(watch.watchId) ?? [] }));
+    const pictures = await PictureService.of(watches);
+    return watches.map((watch) => ({ ...withSite(watch), recent: recent.get(watch.watchId) ?? [], picture: pictures.get(watch.watchId) ?? null }));
   }
 
-  static async get(watchId: string): Promise<WatchWithSite & { sample: Sample | null }> {
+  static async get(watchId: string): Promise<WatchWithSite & { sample: Sample | null; picture: PictureView | null }> {
     const watch = await this.find(watchId);
-    return { ...withSite(watch), sample: watch.sample };
+    return { ...withSite(watch), sample: watch.sample, picture: (await PictureService.of([watch])).get(watchId) ?? null };
   }
 
   /** Inside the transaction of the caller. The first check is made at once. */

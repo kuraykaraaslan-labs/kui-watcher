@@ -42,7 +42,7 @@ A monitor that sits on the machine it watches goes down together with it. One th
 | | Try a watch before you save it: fetch a sample, take status and text from it, keep it to compare with later |
 | | For every failure the reason, the step it happened in, and the beginning of the answer |
 | **More than sites** | Certificates, registrations of domains, DNS records, ports, and jobs that have to call in ("did the backup run?") |
-| **What is new** | Pages compared word by word, feeds, sitemaps, prices and other values, files, releases on GitHub and npm; a browser for pages that need one |
+| **What is new** | Pages compared word by word, feeds, sitemaps, prices and other values, files, releases on GitHub and npm; a browser for pages that need one, and a picture of how each page looks now |
 | **Servers** | A small agent without orders tells about disks, memory, services, PostgreSQL, Redis, WireGuard, OpenVPN, containers, updates and backups. "Full in 3 days" and not "81%" |
 | | Tells when a firewall rule, an open port, a login, an account, a key or an important file is not as you agreed |
 | **Incidents** | Grouped by cause; dependencies between watches; planned maintenance, once or repeated; "I know"; notes |

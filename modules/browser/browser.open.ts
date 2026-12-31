@@ -8,11 +8,12 @@ import { MAX_BODY_BYTES, type FetchAnswer, type FetchFailure } from '@/modules/f
 import { browserPid, descendantsOf, killAll, memoryOf } from './browser.memory';
 import { printOf } from './browser.print';
 import { hostOf, startProxy } from './browser.proxy';
-import { BrowserOrderSchema, PAGE_SECONDS, type BrowserOrder } from './browser.types';
+import { BrowserOrderSchema, PAGE_SECONDS, PICTURE_HEIGHT, PICTURE_WIDTH, type BrowserOrder } from './browser.types';
 
 export type BrowserMeans = { path: string; proxyPort: number; memoryMb: number; seconds?: number };
 
 const WIDTH = 1280;
+const LOOK_HEIGHT = (WIDTH * PICTURE_HEIGHT) / PICTURE_WIDTH;
 const MOST_HEIGHT = 4_000;
 const MOST_SHOT_BYTES = 3 * 1024 * 1024;
 const CLICK_MS = 5_000;
@@ -88,9 +89,10 @@ export async function openPage(input: BrowserOrder, guard: Guard, stopped: Abort
     };
     await look();
 
-    const context = await browser.newContext({ viewport: { width: WIDTH, height: 900 }, acceptDownloads: false, serviceWorkers: 'block', userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36 kui-watcher/0.1` });
+    const context = await browser.newContext({ viewport: { width: WIDTH, height: order.look ? LOOK_HEIGHT : 900 }, acceptDownloads: false, serviceWorkers: 'block', userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36 kui-watcher/0.1` });
     // The picture of a part would be nothing without its images.
-    if (!order.region) await context.route('**/*', (route) => (NOT_NEEDED.includes(route.request().resourceType()) ? route.abort() : route.continue()).catch(() => undefined));
+    const leftOut = order.look ? ['media'] : order.region ? [] : NOT_NEEDED;
+    if (leftOut.length > 0) await context.route('**/*', (route) => (leftOut.includes(route.request().resourceType()) ? route.abort() : route.continue()).catch(() => undefined));
     const page = await context.newPage();
     context.on('page', (other) => { if (other !== page) void other.close().catch(() => undefined); });
     page.on('crash', () => ended.abort(new FetchError('BAD_ANSWER', 'The page made the browser crash')));
@@ -109,8 +111,18 @@ export async function openPage(input: BrowserOrder, guard: Guard, stopped: Abort
       if (order.clickAway) await page.locator(`css=${order.clickAway}`).first().click({ timeout: CLICK_MS }).catch(() => undefined);
       const isThere = !order.waitFor || await page.locator(`css=${order.waitFor}`).first().waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
       signal.throwIfAborted();
-      const ask = await ownWorld(await context.newCDPSession(page));
+      const session = await context.newCDPSession(page);
+      const ask = await ownWorld(session);
       await settle(page, ask);
+      if (order.look) {
+        Object.assign(answer, { url: page.url(), status: response.status(), address: addresses.get(hostOf(page.url())) ?? null });
+        // Made smaller by the browser itself, so nobody else has to open what a stranger drew.
+        const taken = session.send('Page.captureScreenshot', { format: 'webp', quality: 75, clip: { x: 0, y: 0, width: WIDTH, height: LOOK_HEIGHT, scale: PICTURE_WIDTH / WIDTH } });
+        answer.shot = (await Promise.race([taken, page.waitForTimeout(SHOT_MS).then(() => null)]))?.data ?? null;
+        signal.throwIfAborted();
+        answer.steps.total = Math.round(performance.now() - begin);
+        return answer;
+      }
       const html = String(await ask(`document.documentElement.outerHTML.slice(0, ${MAX_BODY_BYTES})`) ?? '');
       let redirects = 0;
       for (let from = response.request().redirectedFrom(); from; from = from.redirectedFrom()) redirects++;

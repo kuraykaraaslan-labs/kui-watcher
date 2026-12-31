@@ -12,6 +12,8 @@ EnvironmentFile=/etc/kui-watcher/env
 ExecStart=/opt/kui-watcher/node/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1
 Restart=always
 RestartSec=2
+# How it ends when it is stopped. Without this a stop on purpose would count as failed.
+SuccessExitStatus=143
 # The sockets of the fetcher and the browser belong to these groups.
 SupplementaryGroups=kui-watcher-fetch kui-watcher-browser
 Environment=NEXT_TELEMETRY_DISABLED=1

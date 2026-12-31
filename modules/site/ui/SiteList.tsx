@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { axiosInstance, errorMessage } from '@/libs/axios';
 import { useApi } from '@/libs/axios/use-api';
 import { LoadState } from '@/modules/common/ui/LoadState';
+import { PictureThumb } from '@/modules/picture/ui/PictureCard';
 import { RecentChecks } from '@/modules/watch/ui/RecentChecks';
 import { stateRank, stateText, WatchStateBadge } from '@/modules/watch/ui/WatchStateBadge';
 import { rhythmText } from '@/modules/watch/watch.rhythm';
@@ -19,11 +20,14 @@ const shortAddress = (url: string): string => url.replace(/^https:\/\//, '').rep
 const COLUMNS: TableColumn<WatchListRow>[] = [
   {
     key: 'site', header: 'Site', sortable: true, sortValue: ({ site }) => site.name, searchValue: ({ site, name, url }) => `${site.name} ${name} ${url}`,
-    render: ({ watchId, site, name, url }) => (
-      <div>
-        <Link href={`/watches/${watchId}`} className="font-medium text-text-primary underline-offset-2 hover:underline">{site.name}</Link>
-        <p className="max-w-xs text-xs break-all text-text-secondary">{shortAddress(url)}</p>
-        <p className="text-xs text-text-secondary">{name}</p>
+    render: ({ watchId, site, name, url, picture }) => (
+      <div className="flex items-start gap-3">
+        <PictureThumb watchId={watchId} picture={picture} />
+        <div>
+          <Link href={`/watches/${watchId}`} className="font-medium text-text-primary underline-offset-2 hover:underline">{site.name}</Link>
+          <p className="max-w-xs text-xs break-all text-text-secondary">{shortAddress(url)}</p>
+          <p className="text-xs text-text-secondary">{name}</p>
+        </div>
       </div>
     ),
   },

@@ -9,6 +9,7 @@ import AuditLogService from '@/modules/audit_log/audit_log.service';
 import { tidyHost } from '@/modules/fact/fact.dto';
 import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
 import { Incident } from '@/modules/incident/entities/Incident';
+import PictureService from '@/modules/picture/picture.service';
 import { Watch } from '@/modules/watch/entities/Watch';
 import { deploymentBefore, isBusy, type Known } from './deployer.decide';
 import { DeployerAnswerSchema, type DeployerAnswer, type DeployerInput, type DeployerRow, type Deployment, type HideDomainInput } from './deployer.types';
@@ -111,6 +112,7 @@ export default class DeployerService {
     if (ended.size === 0) return;
     const hosts = domains.filter(({ project }) => ended.has(project)).map(({ name }) => name);
     await (await systemRepository(Watch)).update({ host: In(hosts), watchState: 'DOWN', isPaused: false, leaseId: IsNull() }, { nextCheckAt: now });
+    await PictureService.renew(hosts, now);
   }
 
   /**

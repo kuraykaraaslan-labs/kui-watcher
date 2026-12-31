@@ -17,6 +17,7 @@ import HostService from '@/modules/host/host.service';
 import IncidentService from '@/modules/incident/incident.service';
 import { tellCollected, tidyChanges } from '@/modules/page/page.keeper';
 import { tellMorning } from '@/modules/overview/overview.morning';
+import PictureService from '@/modules/picture/picture.service';
 import PlaceService from '@/modules/place/place.service';
 import ProcessService, { BEAT_EVERY_MS } from '@/modules/process/process.service';
 import { WatchKeeper } from '@/modules/watch/watch.keeper';
@@ -28,6 +29,7 @@ const PLACES_EVERY_MS = 10_000;
 /** After a start the places need a moment to call again. */
 const SETTLED_MS = 120_000;
 const OUTSIDE_EVERY_MS = 5_000;
+const PICTURES_EVERY_MS = 3_000;
 const COLLECT_EVERY_MS = 60_000;
 const DAYS_EVERY_MS = 3_600_000;
 
@@ -65,6 +67,7 @@ async function main(): Promise<void> {
     repeat('The messages', TELL_EVERY_MS, () => deliveries.round(), shutdown.signal),
     repeat('The other places', PLACES_EVERY_MS, () => PlaceService.round(new Date(), Date.now() - startedAt > SETTLED_MS), shutdown.signal),
     repeat('The open ports', OUTSIDE_EVERY_MS, () => lookFromOutside(new Date(), shutdown.signal), shutdown.signal),
+    repeat('The pictures', PICTURES_EVERY_MS, () => PictureService.round(undefined, shutdown.signal), shutdown.signal),
     repeat('The providers', COLLECT_EVERY_MS, () => CloudService.round(), shutdown.signal),
     repeat('The collected messages', COLLECT_EVERY_MS, async () => { await tellCollected(); await tellMonth(); await tellWeek(); await tellMorning(); await ContractService.round(); }, shutdown.signal),
     repeat('The days of the history', DAYS_EVERY_MS, async () => { await CheckService.keepDays(); await deliveries.tidy(); await tidyChanges(); await PlaceService.tidy(); await HistoryService.summarize(); await HostService.summarize(); await EventService.tidy(); await DeployerService.tidy(); }, shutdown.signal),

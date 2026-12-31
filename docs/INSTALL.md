@@ -67,7 +67,8 @@ browser, run `kui-watcher-browser on` once more, so that it knows of it as well.
 
 ## The browser, if you need it
 
-Some pages are empty until their scripts have run. For these there is a browser that is off at first:
+Some pages are empty until their scripts have run, and the panel can show a picture of how each watched page looks now. For both there is a
+browser that is off at first:
 
 ```bash
 kui-watcher-browser on
