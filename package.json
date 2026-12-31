@@ -2,7 +2,7 @@
   "name": "kui-watcher",
   "version": "0.1.0",
   "private": true,
-  "description": "Watches websites from outside: whether they are up, and what is new on them",
+  "description": "Knows from outside how websites and servers are, and what is new on them",
   "engines": {
     "node": ">=22"
   },

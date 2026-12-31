@@ -8,9 +8,12 @@
 - follow pages of other people and show what changed in them, word by word;
 - notice what did *not* happen: a backup that did not arrive, a job that did not run;
 - write by e-mail and at least one way that does not depend on the owner's own mail server;
-- keep uptime, response times and changes as a history.
+- keep uptime, response times and changes as a history;
+- know how the owner's servers are: load, memory, disks, services, updates, backups, power;
+- notice when a firewall, an open port, a login or an important file is not as it was agreed;
+- bring all of it together: what runs where, what depends on what, and what changed just before something failed.
 
-**It does not** (on purpose): teams and tenants, log or metric collection, load tests, getting past captchas or logins of
+**It does not** (on purpose): teams and tenants, collecting whole logs, running commands on servers, load tests, getting past captchas or logins of
 other people's sites, crawling whole sites.
 
 ## 2. Words
@@ -23,6 +26,10 @@ other people's sites, crawling whole sites.
 | **Incident** | From the confirmed failure to the confirmed recovery |
 | **Snapshot** | What a page said at one time, after cleaning. Stored only when it differs from the one before |
 | **Change** | The difference between two snapshots |
+| **Host** | A server of the owner. Sites, services, certificates and backups can belong to it |
+| **Agent** | A small program on a host that tells how it is. It only tells; it takes no orders (section 7) |
+| **Agreed state** | What the owner has confirmed: these ports, these rules, these keys. Everything else is a change |
+| **Event** | Something that happened, with a time: a login, a restart, a deployment, an incident |
 
 ### Kinds of watch
 
@@ -36,6 +43,9 @@ other people's sites, crawling whole sites.
 | `CERTIFICATE`, `DOMAIN` | How many days are left? | 8 |
 | `TCP`, `DNS` | Does the port answer, does the record say what it should? | 8 |
 | `HEARTBEAT` | Did the job report in time? The job calls us | 8 |
+| `HOST` | Is the server healthy? Its agent reports | 12 |
+| `PORTS`, `FIREWALL` | Is open what should be open, and nothing else? | 13 |
+| `STATE` | Are accounts, keys and important files as agreed? | 14 |
 
 ## 3. Where it runs
 
@@ -47,10 +57,11 @@ other people's sites, crawling whole sites.
                   watcher-fetcher  the only process that opens strangers' addresses
                   PostgreSQL       everything, also the schedule
                   a second place   confirms failures, and watches the watcher (phases 4 and 9)
+ own servers ──HTTPS──> agents report every minute; nothing connects to them (phase 12)
 ```
 
 The panel, the worker and the fetcher are one code base. The fetcher runs as a user of its own, without the database
-password and without a way into private networks (section 7).
+password and without a way into private networks (section 8).
 
 **Stack:** Next.js, React, strict TypeScript, TypeORM, zod, Tailwind, Vitest and kui-react, with the conventions of
 kui-deployer. No Redis: a few hundred watches are a small table with an index, and one service less can fail.
@@ -111,7 +122,28 @@ snapshot is only the starting point and sends nothing. For pages that only exist
 **Manners:** a `User-Agent` that says what it is; `Retry-After` obeyed; longer pauses after 403, 429 and 5xx; `robots.txt`
 respected by default, and shown when it says no. Nothing pretends to be a person and nothing gets around a block.
 
-## 7. Security rules
+## 7. Servers
+
+The agent is **one file for the Python that every Debian and Ubuntu already has**, without other packages, so that it fits on a
+mail server as well as on a small virtual machine. Goal: less than 30 MB of memory and 0.5% of one CPU.
+
+- It **reports and takes no orders.** It opens a connection to the watcher; no port is opened for it. The answer of the
+  watcher can only say "received", so somebody who takes over the watcher does not get the servers with it.
+- It runs as a user of its own. What only root may read (firewall rules, health of the disks) is written to a file by a
+  separate small unit that has no network.
+- Each host has its own token. It can write for this one host and read nothing.
+- Without a connection it keeps up to a day of reports and sends them later, so that an outage can be explained
+  afterwards. Silence of the agent is judged together with the sites of the host: "the server is away" is one incident.
+- What leaves the server is a fixed list of facts. Never contents of files, environment variables, or arguments of
+  programs, because these hold passwords; rules and keys only as their fingerprint and what they allow.
+
+**Not a list of graphs.** A graph answers a question; the alarm must come by itself. So limits have sensible defaults and are
+about what will happen: "the disk is full in 3 days" and not "81%"; "memory was short for 10 minutes" and not a peak.
+
+**Agreed state** is the same machine as section 6: a snapshot, a difference, a message. The first report is shown to the owner,
+who confirms it. Later a difference is either "that was me", which makes it the new agreed state, or an incident.
+
+## 8. Security rules
 
 - **Addresses are input of strangers.** The fetcher resolves the name itself, refuses private, loopback, link-local and
   VPN addresses (IPv4, IPv6 and mapped ones), connects to exactly the address it checked, and does it again for every
@@ -122,10 +154,13 @@ respected by default, and shown when it says no. Nothing pretends to be a person
 - Patterns of the owner run with a time limit, so one bad expression cannot stop the worker.
 - Headers and passwords of a watch are encrypted, never logged, and never sent to another host after a redirect.
 - A heartbeat address is a secret: only its hash is stored, and it answers the same for a wrong one.
+- The panel knows every server, port and weakness of the owner, so it is itself a target: no public page of its own except a
+  status page, addresses and findings never in a mail in full, and an audit log of who looked at what under Security.
+- Ports are only scanned on hosts that the owner entered and that have proven by their agent that they belong to them.
 - Sign-in through the owner's single sign-on. Every page and every route needs it, except health, heartbeats and a
   published status page.
 
-## 8. Data
+## 9. Data
 
 | Table | Holds | Kept |
 |---|---|---|
@@ -135,11 +170,15 @@ respected by default, and shown when it says no. Nothing pretends to be a person
 | `incident` | Start, end, cause, messages sent | Always |
 | `snapshot` | Cleaned text, compressed, by hash | The last 50 per watch, and those with a change that was kept |
 | `change` | From, to, amount, read or not | Always |
+| `host`, `host_report` | Servers with the hash of their token; their reports | Until deleted; 14 days, then by hour 90 days, by day always |
+| `agreed_state` | What was confirmed, by whom and when, with all earlier versions | Always |
+| `event` | Logins, restarts, deployments, changes | 1 year |
 | `channel`, `delivery` | Ways to tell somebody, and whether it arrived | Deliveries 90 days |
 
-100 watches every minute are 144,000 small rows a day, about 2 million in 14 days.
+100 watches every minute are 144,000 small rows a day, about 2 million in 14 days. A host adds one row a minute with all its
+values in it, 1,440 a day.
 
-## 9. Decisions
+## 10. Decisions
 
 | # | Decision | Why |
 |---|---|---|
@@ -149,13 +188,17 @@ respected by default, and shown when it says no. Nothing pretends to be a person
 | D4 | Uptime and changes in one program | The same schedule, fetcher, alerts and panel; only the decision differs |
 | D5 | Text comparison before screenshots | It says what changed, is cheap and is not disturbed by fonts and advertisements |
 | D6 | No artificial intelligence in the first version | Rules are predictable and free. A short summary of long changes can be added later |
+| D7 | An agent that reports, not a watcher that signs in to the servers | One place with keys to all servers would be the best target in the house |
+| D8 | Facts and counts, not whole logs | Logs hold personal data and passwords and need much space. The number of errors and the last few lines, cleaned, are enough to know where to look |
+| D9 | Not Prometheus and Grafana | They are made for many servers and people who write queries. If more is ever needed, the agent can offer its values in their format |
 
-## 10. Open questions
+## 11. Open questions
 
 | # | Question | Needed before | Proposal |
 |---|---|---|---|
 | Q1 | Where it runs | Phase 4 | A small server outside the network that is watched |
-| Q2 | Name of the panel | Phase 4 | `watch.` in front of the owner's domain |
+| Q2 | Name of the panel | Phase 4 | Decided, 31 December 2026: `watcher.` in front of the owner's domain; mails come from `watcher@` it |
 | Q3 | The way to tell that does not need the own mail server | Phase 3 | Telegram or ntfy on the phone |
 | Q4 | Licence. The repository is public, and without one nobody else may use the code | Phase 1 | Apache 2.0 like kui-react, or make the repository private. Parts taken over from private repositories become public with it |
 | Q5 | Which pages of others come first | Phase 0 | Five to ten real ones, to measure the noise with |
+| Q6 | Which servers get an agent, and which cloud firewalls are read through the provider's API | Phases 12 and 13 | All own servers; a token of the provider that may only read |
