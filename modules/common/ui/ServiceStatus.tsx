@@ -15,7 +15,7 @@ export function ServiceStatus() {
 
   useEffect(() => {
     const load = (): void => {
-      // /api/health lies outside /api/v1, and 503 is an answer here, not an error.
+      // Not axiosInstance: 503 is an answer here, not an error.
       axios.get('/api/health', { validateStatus: (status) => status === 200 || status === 503, timeout: 10_000 })
         .then(({ data }) => { setHealth(HealthSchema.parse(data)); setFailed(false); })
         .catch(() => setFailed(true));

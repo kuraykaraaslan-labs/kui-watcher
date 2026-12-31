@@ -10,7 +10,7 @@ export function AccountCard() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    axiosInstance.get<{ user: SafeUser }>('/system/auth/me')
+    axiosInstance.get<{ user: SafeUser }>('/auth/me')
       .then(({ data }) => setUser(data.user), (failure) => setError(errorMessage(failure)));
   }, []);
 

@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
 import { describe, expect, it, vi } from 'vitest';
-import * as auditLogs from '@/app/system/api/audit-logs/route';
-import * as logout from '@/app/system/api/auth/logout/route';
-import * as me from '@/app/system/api/auth/me/route';
-import * as refresh from '@/app/system/api/auth/refresh/route';
+import * as auditLogs from '@/app/api/audit-logs/route';
+import * as logout from '@/app/api/auth/logout/route';
+import * as me from '@/app/api/auth/me/route';
+import * as refresh from '@/app/api/auth/refresh/route';
 import { systemRepository } from '@/libs/typeorm';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
 import { AuditLog } from '@/modules/audit_log/entities/AuditLog';

@@ -1,12 +1,12 @@
 import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as me from '@/app/system/api/auth/me/route';
-import * as refresh from '@/app/system/api/auth/refresh/route';
-import * as callback from '@/app/system/api/auth/sso/callback/route';
-import * as signOut from '@/app/system/api/auth/sso/logout/route';
-import * as start from '@/app/system/api/auth/sso/route';
-import * as roles from '@/app/system/api/sso-roles/route';
-import * as role from '@/app/system/api/sso-roles/[name]/route';
+import * as me from '@/app/api/auth/me/route';
+import * as refresh from '@/app/api/auth/refresh/route';
+import * as callback from '@/app/api/auth/sso/callback/route';
+import * as signOut from '@/app/api/auth/sso/logout/route';
+import * as start from '@/app/api/auth/sso/route';
+import * as roles from '@/app/api/sso-roles/route';
+import * as role from '@/app/api/sso-roles/[name]/route';
 import { systemRepository } from '@/libs/typeorm';
 import { AuditLog } from '@/modules/audit_log/entities/AuditLog';
 import { SsoRole } from '@/modules/sso/entities/SsoRole';
@@ -21,7 +21,7 @@ const PERSON = { sub: 'person-1', sid: 'session-1', name: 'Owner', roles: ['admi
 // Read at the first use of the settings, which is later than this.
 Object.assign(process.env, {
   SSO_ISSUER: sso.issuer, SSO_CLIENT_ID: sso.clientId, SSO_CLIENT_SECRET: 'a-secret',
-  SSO_REDIRECT_URI: 'https://panel.example.com:8443/system/api/auth/sso/callback',
+  SSO_REDIRECT_URI: 'https://panel.example.com:8443/api/auth/sso/callback',
 });
 
 type Cookies = Record<string, string>;
@@ -30,18 +30,18 @@ const request = (path: string, { cookies = {}, address = '203.0.113.9', ...init 
   new NextRequest(`https://panel.example.com${path}`, { ...init, headers: { 'x-forwarded-for': address, cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ') } });
 
 async function leave(next = '') {
-  const response = await start.GET(request(`/system/api/auth/sso${next}`));
+  const response = await start.GET(request(`/api/auth/sso${next}`));
   expect(response.status).toBe(303);
   return { response, url: response.headers.get('location')!, cookies: setCookies(response) };
 }
-const comeBack = (query: URLSearchParams, cookies: Cookies) => callback.GET(request(`/system/api/auth/sso/callback?${query}`, { cookies }));
+const comeBack = (query: URLSearchParams, cookies: Cookies) => callback.GET(request(`/api/auth/sso/callback?${query}`, { cookies }));
 async function signIn(next = '') {
   const { url, cookies } = await leave(next);
   const response = await comeBack(sso.agree(url), cookies);
   return { response, where: response.headers.get('location'), cookies: setCookies(response) };
 }
 const statusOf = async (cookies: Cookies) => (await me.GET(request('/', { cookies }))).status;
-const tell = (token: string) => signOut.POST(request('/system/api/auth/sso/logout', { method: 'POST', body: new URLSearchParams({ logout_token: token }) }));
+const tell = (token: string) => signOut.POST(request('/api/auth/sso/logout', { method: 'POST', body: new URLSearchParams({ logout_token: token }) }));
 const users = async () => (await systemRepository(User)).find();
 
 beforeAll(() => sso.start());

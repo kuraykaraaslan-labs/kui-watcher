@@ -1,17 +1,17 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 
 /** The only way client components talk to the API. */
-export const axiosInstance = axios.create({ baseURL: '/api/v1', withCredentials: true, timeout: 20_000 });
+export const axiosInstance = axios.create({ baseURL: '/api', withCredentials: true, timeout: 20_000 });
 
 type RetriableConfig = InternalAxiosRequestConfig & { retried?: boolean };
 
-const NO_REFRESH = ['/system/auth/refresh', '/system/auth/logout'];
+const NO_REFRESH = ['/auth/refresh', '/auth/logout'];
 
 let refreshing: Promise<unknown> | undefined;
 
 /** Many requests can fail at the same moment; they share one refresh. */
 function refreshOnce(): Promise<unknown> {
-  refreshing ??= axiosInstance.post('/system/auth/refresh').finally(() => {
+  refreshing ??= axiosInstance.post('/auth/refresh').finally(() => {
     refreshing = undefined;
   });
   return refreshing;

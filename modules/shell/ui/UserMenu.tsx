@@ -12,13 +12,13 @@ export function UserMenu() {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    axiosInstance.get<{ user: SafeUser }>('/system/auth/me').then(({ data }) => setUser(data.user), () => undefined);
+    axiosInstance.get<{ user: SafeUser }>('/auth/me').then(({ data }) => setUser(data.user), () => undefined);
   }, []);
 
   async function signOut() {
     setFailed(false);
     try {
-      await axiosInstance.post('/system/auth/logout');
+      await axiosInstance.post('/auth/logout');
       // A full page load on purpose: it drops everything the signed-out page still holds in memory.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign('/login');

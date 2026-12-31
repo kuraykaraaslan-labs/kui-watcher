@@ -15,8 +15,8 @@ const ServerEnvSchema = z.object({
   SSO_ISSUER: z.union([z.literal(''), z.url({ protocol: /^https?$/ }).refine((value) => !value.endsWith('/'), 'must not end with a slash')]).optional(),
   SSO_CLIENT_ID: z.string().optional(),
   SSO_CLIENT_SECRET: z.string().optional(),
-  /** Exactly as it is registered there; it ends in /system/api/auth/sso/callback. */
-  SSO_REDIRECT_URI: z.union([z.literal(''), z.url().refine((value) => new URL(value).pathname === '/system/api/auth/sso/callback', 'must end in /system/api/auth/sso/callback')]).optional(),
+  /** Exactly as it is registered there; it ends in /api/auth/sso/callback. */
+  SSO_REDIRECT_URI: z.union([z.literal(''), z.url().refine((value) => new URL(value).pathname === '/api/auth/sso/callback', 'must end in /api/auth/sso/callback')]).optional(),
 }).refine(({ SSO_ISSUER, SSO_CLIENT_ID, SSO_CLIENT_SECRET, SSO_REDIRECT_URI }) => {
   const filled = [SSO_ISSUER, SSO_CLIENT_ID, SSO_CLIENT_SECRET].filter(Boolean).length;
   // The address to come back to is filled in already in .env.example, so it alone means nothing.

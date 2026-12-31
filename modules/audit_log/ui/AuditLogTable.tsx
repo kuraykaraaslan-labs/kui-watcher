@@ -24,7 +24,7 @@ const COLUMNS: TableColumn<AuditLogRow>[] = [
 ];
 
 async function fetchPage({ page, pageSize }: { page: number; pageSize: number }) {
-  const { data } = await axiosInstance.get<{ items: AuditLogRow[]; total: number }>('/system/audit-logs', { params: { page, limit: pageSize } });
+  const { data } = await axiosInstance.get<{ items: AuditLogRow[]; total: number }>('/audit-logs', { params: { page, limit: pageSize } });
   return { rows: data.items, total: data.total };
 }
 

@@ -18,7 +18,7 @@ export function LoginForm({ nextPath, ssoHost, ssoFailure = null }: LoginFormPro
   // Strict cookies are not sent when the panel is opened from a link on another site, so a signed-in owner can land
   // here. This request comes from the page itself and does carry them.
   useEffect(() => {
-    axiosInstance.get('/system/auth/me').then(() => window.location.replace(nextPath), () => undefined);
+    axiosInstance.get('/auth/me').then(() => window.location.replace(nextPath), () => undefined);
   }, [nextPath]);
 
   return (
@@ -31,7 +31,7 @@ export function LoginForm({ nextPath, ssoHost, ssoFailure = null }: LoginFormPro
         </div>
         {ssoFailure && <AlertBanner variant="error" message={AuthMessages.SSO[ssoFailure]} />}
         {ssoHost
-          ? <Button as="a" href={`/system/api/auth/sso?next=${encodeURIComponent(nextPath)}`} fullWidth>Continue with {ssoHost}</Button>
+          ? <Button as="a" href={`/api/auth/sso?next=${encodeURIComponent(nextPath)}`} fullWidth>Continue with {ssoHost}</Button>
           : <AlertBanner variant="warning" message={AuthMessages.SSO_OFF} />}
       </div>
     </Card>

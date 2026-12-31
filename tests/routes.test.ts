@@ -2,11 +2,11 @@
 import { globSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
-const OPEN = ['app/system/api/auth/logout/route.ts', 'app/system/api/auth/refresh/route.ts',
-  'app/system/api/auth/sso/route.ts', 'app/system/api/auth/sso/callback/route.ts', 'app/system/api/auth/sso/logout/route.ts'];
+const OPEN = ['app/api/auth/logout/route.ts', 'app/api/auth/refresh/route.ts',
+  'app/api/auth/sso/route.ts', 'app/api/auth/sso/callback/route.ts', 'app/api/auth/sso/logout/route.ts'];
 
-it('every route under system/api asks for a rate limit and, unless listed here, for a session', () => {
-  const routes = globSync('app/system/api/**/route.ts');
+it('every route except the health check asks for a rate limit and, unless listed here, for a session', () => {
+  const routes = globSync('app/api/**/route.ts').filter((file) => file !== 'app/api/health/route.ts');
   expect(routes.length).toBeGreaterThanOrEqual(9);
   for (const file of routes) {
     const source = readFileSync(file, 'utf8');
@@ -17,6 +17,6 @@ it('every route under system/api asks for a rate limit and, unless listed here, 
   }
 });
 
-it('there is no other entrance than the panel, its API and the health check', () => {
-  expect(globSync('app/**/route.ts').filter((file) => !file.startsWith('app/system/api/')).sort()).toEqual(['app/api/health/route.ts', 'app/api/v1/[...slug]/route.ts']);
+it('the API has one place', () => {
+  expect(globSync('app/**/route.ts').filter((file) => !file.startsWith('app/api/'))).toEqual([]);
 });

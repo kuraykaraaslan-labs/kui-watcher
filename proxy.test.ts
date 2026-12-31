@@ -18,14 +18,14 @@ describe('proxy', () => {
   });
 
   it('lets the API answer strangers itself', () => {
-    for (const path of ['/api/health', '/api/v1/system/auth/me']) expect(visit(path).headers.get('location')).toBeNull();
+    for (const path of ['/api/health', '/api/auth/me']) expect(visit(path).headers.get('location')).toBeNull();
   });
 
   it('refuses changes that come from another host, also from an app on the same domain', () => {
-    const change = (headers: Record<string, string>, method = 'POST', path = '/api/v1/system/sites') =>
+    const change = (headers: Record<string, string>, method = 'POST', path = '/api/sites') =>
       proxy(new NextRequest(`https://watch.test${path}`, { method, headers })).status;
     for (const site of ['same-site', 'cross-site', 'none']) expect(change({ 'sec-fetch-site': site }), site).toBe(403);
-    expect(change({ 'sec-fetch-site': 'same-site' }, 'DELETE', '/system/api/sites/1')).toBe(403);
+    expect(change({ 'sec-fetch-site': 'same-site' }, 'DELETE', '/api/sites/1')).toBe(403);
     expect(change({ origin: 'https://app.test' })).toBe(403);
     expect(change({ 'sec-fetch-site': 'same-origin', origin: 'https://watch.test' })).toBe(200);
     expect(change({})).toBe(200);
@@ -33,7 +33,7 @@ describe('proxy', () => {
   });
 
   it('guards every page, also ones whose name begins like an open path', () => {
-    for (const path of ['/', '/settings', '/loginx', '/login/x', '/apix', '/system/apix', '/api/v1/system/sites', '/system/api/sites']) expect(guarded(path), path).toBe(true);
+    for (const path of ['/', '/settings', '/loginx', '/login/x', '/apix', '/api/sites']) expect(guarded(path), path).toBe(true);
     for (const path of ['/login', '/_next/static/a.js', '/icon.svg', '/apple-icon.png']) expect(guarded(path), path).toBe(false);
   });
 });

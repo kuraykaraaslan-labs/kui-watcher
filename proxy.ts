@@ -19,7 +19,7 @@ function isForeignChange(request: NextRequest): boolean {
  */
 export function proxy(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
-  if (pathname.startsWith('/api/') || pathname.startsWith('/system/api/')) {
+  if (pathname.startsWith('/api/')) {
     return isForeignChange(request)
       ? NextResponse.json({ message: CommonMessages.FOREIGN_REQUEST }, { status: 403 })
       : NextResponse.next();

@@ -5,7 +5,7 @@ import UserSessionNextService from '@/modules/user_session/user_session.next.ser
 import { SSO_ATTEMPT_SECONDS, type SsoResult } from './sso.service';
 
 const COOKIE = 'ssoAttempt';
-const COOKIE_PATH = '/system/api/auth/sso';
+const COOKIE_PATH = '/api/auth/sso';
 
 /** The part that knows about cookies and redirects. */
 export default class SsoNextService {

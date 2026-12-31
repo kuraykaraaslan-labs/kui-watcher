@@ -12,7 +12,7 @@ import { SsoRoleDTO } from '../sso.dto';
 import type { SsoRoleRow } from '../sso.types';
 
 export function SsoRoles() {
-  const { data, error, reload } = useApi<{ items: SsoRoleRow[]; host: string | null }>('/system/sso-roles');
+  const { data, error, reload } = useApi<{ items: SsoRoleRow[]; host: string | null }>('/sso-roles');
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(SsoRoleDTO), defaultValues: { name: '' } });
@@ -29,8 +29,8 @@ export function SsoRoles() {
       setBusy(null);
     }
   }
-  const pathOf = (name: string): string => `/system/sso-roles/${encodeURIComponent(name)}`;
-  const submit = handleSubmit(async ({ name }) => { await change(name, () => axiosInstance.post('/system/sso-roles', { name })); reset(); });
+  const pathOf = (name: string): string => `/sso-roles/${encodeURIComponent(name)}`;
+  const submit = handleSubmit(async ({ name }) => { await change(name, () => axiosInstance.post('/sso-roles', { name })); reset(); });
 
   if (!data) return <LoadState error={error} />;
   const columns: TableColumn<SsoRoleRow>[] = [

@@ -10,7 +10,7 @@ beforeEach(() => {
 
 it('leads to the other site and back to the page, and says why it did not work', () => {
   render(<LoginForm nextPath="/sites?a=1" ssoHost="id.example.com" ssoFailure="ROLE" />);
-  expect(screen.getByRole('link', { name: 'Continue with id.example.com' })).toHaveAttribute('href', '/system/api/auth/sso?next=%2Fsites%3Fa%3D1');
+  expect(screen.getByRole('link', { name: 'Continue with id.example.com' })).toHaveAttribute('href', '/api/auth/sso?next=%2Fsites%3Fa%3D1');
   expect(screen.getByText(/Your role there may not use the panel/)).toBeInTheDocument();
 });
 
