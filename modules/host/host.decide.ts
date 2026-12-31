@@ -79,6 +79,11 @@ async function judgeValues(rules: Rule[], values: (rule: Rule) => number | undef
   return { bads, warnings };
 }
 
+/** Which list of the agent holds a kind of service. One that came too late leaves out what it holds, and that is no failure. */
+const LISTS: Record<string, string[]> = { peer: ['wireguard'], container: ['docker', 'incus'], refused: ['firewall'], logins: ['events'] };
+const isUnread = ({ unread }: HostReportInput, lists: string[]): boolean => unread.some((text) => lists.includes(text.split(':')[0]!));
+const LATE: Judgement = { verdict: null, unknown: { reason: 'NO_REPORT', detail: 'The server was too busy to answer the agent in time.' }, isSure: true };
+
 const isRunning = (state: string | undefined): boolean => state === 'running' || state === 'exited' || state === 'reload';
 
 /** How one topic of a server stands, by its newest report. */
@@ -88,6 +93,7 @@ export async function judgeHost(text: string, report: HostReportInput, own: Limi
   const verdictOf = (reason: CheckReason, bads: string[], warnings: string[], isSure = true): Judgement => ({ verdict: bads.length > 0 ? bad(reason, list([...bads, ...warnings])) : warnings.length > 0 ? attention(list(warnings)) : FINE, isSure });
   if (topic.kind === 'UNIT') {
     const [state] = report.units[topic.name] ?? [];
+    if (!state && isUnread(report, ['units'])) return LATE;
     if (!isRunning(state)) return { verdict: bad('SERVICE', state ? `It is "${state}"` : 'It does not run'), isSure: false };
     const { bads, warnings } = await judgeValues(rulesFor(text, report, own), () => (report.units[topic.name]![2] ?? 0) * MB, past, isTold);
     return verdictOf('LIMIT', bads, warnings);
@@ -98,6 +104,7 @@ export async function judgeHost(text: string, report: HostReportInput, own: Limi
     if (!item) {
       const needsRoot = ['peer', 'wireguard', 'openvpn', 'docker', 'container', 'bans', 'refused', 'logins'].includes(topic.service);
       if (needsRoot && !report.hasRoot) return { verdict: null, unknown: { reason: 'NO_REPORT', detail: 'The part of the agent that reads this does not run: look at kui-watcher-agent-root.timer.' }, isSure: true };
+      if (isUnread(report, LISTS[topic.service] ?? [topic.service, 'units', 'greetings'])) return LATE;
       return { verdict: bad('SERVICE', 'It is not there any more'), isSure: false };
     }
     if (item.problem) return { verdict: bad('SERVICE', item.problem), isSure: false };
@@ -115,6 +122,7 @@ export async function judgeHost(text: string, report: HostReportInput, own: Limi
     case 'POWER': return report.values.onBattery ? verdictOf('LIMIT', bads, [...warnings, `Battery at ${shownValue(report.values.battery ?? 0, '%')}`]) : { verdict: FINE, isSure: true };
     case 'HARDWARE': return report.hardware === null ? { verdict: null, unknown: { reason: 'NO_REPORT', detail: 'The part of the agent that reads this does not run: look at kui-watcher-agent-root.timer.' }, isSure: true } : verdictOf('HOST', report.hardware, []);
     case 'UNITS': {
+      if (Object.keys(report.units).length === 0 && isUnread(report, ['units'])) return LATE;
       const before = await past.restarts();
       const failed = Object.entries(report.units).filter(([, [state]]) => state === 'failed').map(([name]) => `${name} failed`);
       const again = Object.entries(report.units).filter(([name, [, count]]) => before && count - (before[name] ?? 0) >= MOST_RESTARTS).map(([name, [, count]]) => `${name} was started again ${count - (before![name] ?? 0)} times in 10 minutes`);

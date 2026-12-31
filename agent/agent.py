@@ -13,6 +13,7 @@ One file for the Python that Debian and Ubuntu bring along (3.9 or later), witho
 """
 import base64
 import collections
+import copy
 import ctypes
 import glob
 import hashlib
@@ -63,6 +64,18 @@ def read(path, default=''):
 def run(command, timeout=10, more=None):
     """The output of a program, or None if there is no such program or it failed."""
     code, out, _ = run_all(command, timeout, more)
+    return out if code == 0 else None
+
+
+class Slow(Exception):
+    """A list that did not come in time. It is not known then, which is something else than empty."""
+
+
+def listing(command, timeout=20):
+    """Like `run`, for what is compared with before: on a busy server a late answer must not look as if everything was gone."""
+    code, out, _ = run_all(command, timeout)
+    if code == -1:
+        raise Slow(command[0])
     return out if code == 0 else None
 
 
@@ -232,7 +245,7 @@ def about():
     system = dict(line.split('=', 1) for line in read('/etc/os-release').splitlines() if '=' in line)
     system = {key: value.strip('"') for key, value in system.items()}
     addresses = []
-    for card in json.loads(run(['ip', '-j', 'addr']) or '[]'):
+    for card in json.loads(listing(['ip', '-j', 'addr']) or '[]'):
         if not NOT_A_CARD.match(card.get('ifname', 'lo')):
             addresses += [one['local'] for one in card.get('addr_info', []) if one.get('scope') == 'global' and not one.get('temporary')]
     return {
@@ -245,7 +258,7 @@ def about():
 
 def units():
     """By name: how it stands, how often it was started again by itself, and its memory in MB."""
-    text = run(['systemctl', 'show', '*.service', '--property=Id,Type,LoadState,ActiveState,SubState,UnitFileState,NRestarts,MemoryCurrent'])
+    text = listing(['systemctl', 'show', '*.service', '--property=Id,Type,LoadState,ActiveState,SubState,UnitFileState,NRestarts,MemoryCurrent'])
     found = {}
     for block in (text or '').split('\n\n'):
         one = dict(line.split('=', 1) for line in block.splitlines() if '=' in line)
@@ -264,7 +277,7 @@ def units():
 def late_timers(now):
     """Timers whose time is over by more than an hour, although they are switched on."""
     late = []
-    for block in (run(['systemctl', 'show', '*.timer', '--property=Id,ActiveState,NextElapseUSecRealtime', '--timestamp=unix']) or '').split('\n\n'):
+    for block in (listing(['systemctl', 'show', '*.timer', '--property=Id,ActiveState,NextElapseUSecRealtime', '--timestamp=unix']) or '').split('\n\n'):
         one = dict(line.split('=', 1) for line in block.splitlines() if '=' in line)
         planned = number(one.get('NextElapseUSecRealtime', '').lstrip('@'))
         if one.get('ActiveState') == 'active' and planned and now - planned > HOUR:
@@ -505,7 +518,7 @@ def restart_wanted_since():
 
 def wireguard(now):
     found, up = [], {}
-    for line in (run(['wg', 'show', 'all', 'dump']) or '').splitlines():
+    for line in (listing(['wg', 'show', 'all', 'dump']) or '').splitlines():
         parts = line.split('\t')
         if len(parts) == 5:
             # The second one is the private key. It stops here.
@@ -578,7 +591,7 @@ def docker():
 
 
 def incus():
-    out = run(['incus', 'list', '--all-projects', '--format', 'json'], 20)
+    out = listing(['incus', 'list', '--all-projects', '--format', 'json'], 20)
     if out is None:
         return []
     found = []
@@ -687,7 +700,7 @@ PROGRAMS_TABLE = re.compile(r'^(f2b-|crowdsec|kube-|cni)', re.I)
 
 def container_networks():
     found = []
-    for card in json.loads(run(['ip', '-j', 'addr']) or '[]'):
+    for card in json.loads(listing(['ip', '-j', 'addr']) or '[]'):
         if re.match(r'^(docker\d*|br-[0-9a-f]{12})$', card.get('ifname', '')):
             found += [ipaddress.ip_interface('{}/{}'.format(one['local'], one['prefixlen'])).network for one in card.get('addr_info', []) if one.get('scope') == 'global']
     return found
@@ -809,7 +822,7 @@ def firewall():
     for family, base, name, six in (('IPv4', 'iptables', 'ip', ''), ('IPv6', 'ip6tables', 'ip6', '6')):
         # The old kind only if it is in use: asking for it would load it.
         ways = [base + '-nft-save'] + ([base + '-legacy-save'] if read('/proc/net/ip{}_tables_names'.format(six)).strip() else [])
-        texts = [text for text in (run([way, '-c']) for way in ways) if text is not None] or [text for text in [run([base + '-save', '-c'])] if text is not None]
+        texts = [text for text in (listing([way, '-c']) for way in ways) if text is not None] or [text for text in [listing([base + '-save', '-c'])] if text is not None]
         for text in texts:
             is_read = True
             more, tables, count, is_filtered = tables_rules(text, family, networks)
@@ -817,7 +830,7 @@ def firewall():
             known.setdefault(name, set()).update(tables)
             refused += count
             guards |= {family} if is_filtered else set()
-    text = run(['nft', 'list', 'ruleset'])
+    text = listing(['nft', 'list', 'ruleset'])
     if text is not None:
         is_read = True
         more, count, more_guards = nft_rules(text, known, networks)
@@ -910,7 +923,7 @@ def logins(kept, now):
     """From the log of the system since the last look, the first time of a week. The same within an hour is one."""
     known = kept.get('logins') or {}
     asked = ['journalctl', '-q', '--no-pager', '-o', 'json', '--output-fields=MESSAGE,SYSLOG_IDENTIFIER,_UID'] + [part for name in ('sshd', 'sshd-session', 'sudo', 'su', 'login') for part in ('-t', name)]
-    text = run(asked + (['--after-cursor', known['cursor']] if known.get('cursor') else ['--since', '-7d', '-n', '20000']), 30)
+    text = listing(asked + (['--after-cursor', known['cursor']] if known.get('cursor') else ['--since', '-7d', '-n', '20000']), 30)
     if text is None:
         kept.pop('logins', None)
         return None, 0
@@ -969,7 +982,7 @@ def accounts():
 
 def keys():
     """Who may come in with which key, by its fingerprint. Of limits only their names, because a command can hold a password."""
-    said = re.search(r'^authorizedkeysfile (.+)$', run(['sshd', '-T']) or '', re.M | re.I)
+    said = re.search(r'^authorizedkeysfile (.+)$', listing(['sshd', '-T']) or '', re.M | re.I)
     places, found = (said[1].split() if said else ['.ssh/authorized_keys', '.ssh/authorized_keys2']), {}
     for account in pwd.getpwall():
         for place in places:
@@ -1070,11 +1083,11 @@ DPKG = '/var/lib/dpkg/status'
 
 def jobs_and_starts(cache, now):
     """What runs by itself: timers and cron jobs, and the units that start with the system. (jobs, starts)"""
-    listed = run(['systemctl', 'list-unit-files', '--type=service,socket,path,timer', '--state=enabled,enabled-runtime', '--no-legend', '--no-pager'])
+    listed = listing(['systemctl', 'list-unit-files', '--type=service,socket,path,timer', '--state=enabled,enabled-runtime', '--no-legend', '--no-pager'])
     if listed is None:
         return None, None
     units_, jobs, starts = [line.split()[0] for line in listed.splitlines() if line.strip() and not line.startswith('snap')], {}, {}
-    shown = [dict(line.partition('=')[::2] for line in reversed(block.splitlines())) for block in (run(['systemctl', 'show', '--no-pager', '-p', 'Id,FragmentPath,TimersCalendar,TimersMonotonic,DropInPaths', *[name for name in units_ if '@.' not in name]], 30) or '').split('\n\n')]
+    shown = [dict(line.partition('=')[::2] for line in reversed(block.splitlines())) for block in (listing(['systemctl', 'show', '--no-pager', '-p', 'Id,FragmentPath,TimersCalendar,TimersMonotonic,DropInPaths', *[name for name in units_ if '@.' not in name]], 30) or '').split('\n\n')]
     files = {one['Id']: one.get('FragmentPath', '') for one in shown if one.get('Id')}
     cron = [path for path in glob.glob('/etc/cron.hourly/*') + glob.glob('/etc/cron.daily/*') + glob.glob('/etc/cron.weekly/*') + glob.glob('/etc/cron.monthly/*') if os.path.isfile(path)]
     paths = sorted(filter(None, [*files.values(), *cron]))
@@ -1136,7 +1149,7 @@ def important(config, cache, now):
 def reached():
     """The programs that others can reach, with the packages of what they have loaded, and what of that is older than what is installed."""
     pids = collections.defaultdict(set)
-    for line in (run(['ss', '-H', '-tulpn']) or '').splitlines():
+    for line in (listing(['ss', '-H', '-tulpn']) or '').splitlines():
         parts = line.split(None, 6)
         if len(parts) > 6 and not parts[4].startswith(('127.', '[::1]', '[::ffff:127.')) and '%lo' not in parts[4]:
             for name, pid in re.findall(r'\("([^"]*)",pid=(\d+)', parts[6]):
@@ -1164,7 +1177,7 @@ def states(items, cache, now):
     """Everything that the owner agrees to. One that cannot be read is left out, and then nothing is said about it."""
     found, problems, refused = {}, [], None
     try:
-        text = run(['ss', '-H', '-tulpn'])
+        text = listing(['ss', '-H', '-tulpn'])
         if text is not None:
             found['LISTENING'] = listeners(text, int((read('/proc/sys/net/ipv4/ip_local_port_range') or '32768').split()[0]))
     except Exception as error:
@@ -1247,15 +1260,28 @@ class Collector:
         self.config, self.cache = config, Cache()
         self.host = urlsplit(config['panel']).hostname
         self.before = (time.time(), cpu_times(), network_bytes())
-        self.counts, self.waiting = {}, None
+        self.counts, self.waiting, self.known, self.unread = {}, None, {}, []
 
     def rate(self, key, value, now):
         """How much was added since the last report, for what is only counted."""
         known, self.counts[key] = self.counts.get(key), (now, value)
         return max(0, value - known[1]) / max(1, now - known[0]) if known and value is not None and known[1] is not None else None
 
+    def last(self, name, work, instead, now):
+        """What `work` says. If it cannot be read now: what it said a moment ago, and the report tells that it was not read."""
+        try:
+            self.known[name] = (now, work())
+        except Exception as error:
+            print('Not read: {} ({!r})'.format(name, error), file=sys.stderr)
+            self.unread.append('{}: {}'.format(name, type(error).__name__))
+            if now - self.known.get(name, (0,))[0] > 600:
+                return instead
+        # A copy: how much something grew is written into it afterwards.
+        return copy.deepcopy(self.known[name][1])
+
     def report(self):
         now = time.time()
+        self.unread = []
         values, _ = memory()
         then, (total, idle), card = self.before
         self.before = (now, cpu_times(), network_bytes())
@@ -1266,13 +1292,10 @@ class Collector:
         values['load'] = os.getloadavg()[0]
         for more in (disks(), temperature(), power()):
             values.update(more)
-        services, ports = units(), listening()
+        services, ports = self.last('units', units, {}, now), listening()
         items = []
-        for work in (lambda: [resolver(self.host)], lambda: simple(ports, services, self.config, self.cache), lambda: postgres(self.cache), lambda: redis(ports, services, self.config), lambda: mysql(services, self.config), lambda: self.cache.get('backups', 300, lambda: backups(self.config, now))):
-            try:
-                items += work()
-            except Exception as error:
-                print('Something could not be read: {!r}'.format(error), file=sys.stderr)
+        for name, work in (('dns', lambda: [resolver(self.host)]), ('greetings', lambda: simple(ports, services, self.config, self.cache)), ('postgresql', lambda: postgres(self.cache)), ('redis', lambda: redis(ports, services, self.config)), ('mysql', lambda: mysql(services, self.config)), ('backup', lambda: self.cache.get('backups', 300, lambda: backups(self.config, now)))):
+            items += self.last(name, work, [], now)
         try:
             root = json.loads(read(FACTS) or '{}')
         except ValueError:
@@ -1306,9 +1329,9 @@ class Collector:
         return {
             'at': datetime.fromtimestamp(now, timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z'),
             'upSince': datetime.fromtimestamp(now - number(read('/proc/uptime').split()[0]), timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
-            'values': {key: round(value, 3) for key, value in values.items() if value is not None}, 'items': items, 'units': services, 'lateTimers': self.cache.get('timers', 300, lambda: late_timers(now)),
+            'values': {key: round(value, 3) for key, value in values.items() if value is not None}, 'items': items, 'units': services, 'lateTimers': self.last('timers', lambda: self.cache.get('timers', 300, lambda: late_timers(now)), [], now),
             'hardware': hard.get('problems'), 'restartSince': wanted and datetime.fromtimestamp(wanted, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
-            'holes': [text[:200] for text in holes[:20]], 'old': [text[:200] for text in old[:20]], 'events': root.get('events'), 'busiest': busiest(), 'about': self.cache.get('about', HOUR, about), 'hasRoot': bool(root), 'unread': root.get('unread', []),
+            'holes': [text[:200] for text in holes[:20]], 'old': [text[:200] for text in old[:20]], 'events': root.get('events'), 'busiest': busiest(), 'about': self.last('about', lambda: self.cache.get('about', HOUR, about), None, now), 'hasRoot': bool(root), 'unread': (self.unread + root.get('unread', []))[:20],
             'states': {name: {'hash': hashlib.sha256(json.dumps(lines, sort_keys=True).encode()).hexdigest()[:32], 'lines': lines} for name, lines in root.get('states', {}).items()},
         }
 

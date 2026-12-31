@@ -141,7 +141,7 @@ it('logins of one hour are one, and the next look goes on where the last one end
   const at = Date.UTC(2026, 11, 30, 10, 5) * 1000;
   const line = (minutes: number, message: string, identifier = 'sshd') => JSON.stringify({ __CURSOR: `c${minutes}`, __REALTIME_TIMESTAMP: String(at + minutes * 60e6), SYSLOG_IDENTIFIER: identifier, _UID: '0', MESSAGE: message });
   const accepted = 'Accepted password for root from 203.0.113.77 port 1 ssh2';
-  const script = `[setattr(agent, 'run', lambda command, *more: [asked.append(command), given['texts'][len(asked) - 1]][1]), [agent.logins(kept, given['now']) for _ in given['texts']], [one[one.index('--after-cursor') + 1] if '--after-cursor' in one else None for one in asked]][1:]`;
+  const script = `[setattr(agent, 'listing', lambda command, *more: [asked.append(command), given['texts'][len(asked) - 1]][1]), [agent.logins(kept, given['now']) for _ in given['texts']], [one[one.index('--after-cursor') + 1] if '--after-cursor' in one else None for one in asked]][1:]`;
   const call = `(lambda asked, kept: ${script})([], {})`;
   const [seen, cursors] = ask(call, { now: at / 1e6 + 7_200, texts: [[line(0, accepted), line(5, accepted), line(90, 'Failed password for x from 198.51.100.1 port 1 ssh2'), '{broken'].join('\n'), line(100, accepted), null] }) as [[{ at: string }[] | null, number][], (string | null)[]];
   expect(cursors).toEqual([null, 'c90', 'c100']);
@@ -167,7 +167,7 @@ it('of commands and rules only the program, and a mark that shows another one', 
 it('keys by their fingerprint, with the names of their limits', () => {
   const key = 'AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f';
   const text = `# ssh-ed25519 ${key} old\nssh-ed25519 ${key} anna@home\nrestrict,command="/bin/x --token secret",from="10.0.0.0/8" ssh-ed25519 ${key} ci\n`;
-  const [, , found] = ask(`[setattr(agent, 'run', lambda *_: None), setattr(agent, 'read', lambda path, default='': given['text'] if path == '/root/.ssh/authorized_keys' else default), agent.keys()]`, { text }) as [null, null, Record<string, string>];
+  const [, , found] = ask(`[setattr(agent, 'listing', lambda *_: None), setattr(agent, 'read', lambda path, default='': given['text'] if path == '/root/.ssh/authorized_keys' else default), agent.keys()]`, { text }) as [null, null, Record<string, string>];
   expect(Object.entries(found).map(([name, value]) => [name.replace(/SHA256:[\w+/]{43}/, 'PRINT'), value])).toEqual([['PRINT of root', 'ssh-ed25519 and ssh-ed25519, limited by command, from, restrict']]);
 });
 
@@ -176,4 +176,10 @@ it('jobs, units and files of this very machine can be read, and what a package b
   expect(jobs === null || typeof jobs === 'object').toBe(true);
   expect(files['/etc/passwd']).toMatch(/^[0-9a-f]{12}, root 644$/);
   expect(files['/etc/profile'] ?? 'as in its package').toMatch(/^(as in its package|[0-9a-f]{12})/);
+});
+
+it('a list that does not come in time is unread, and for ten minutes the last one stands', () => {
+  const call = `(lambda one, slow: [one.last('units', lambda: {'a': [1]}, {}, 1000), one.unread, one.last('units', slow, {}, 1500), one.last('units', slow, {}, 1700), one.unread])(agent.Collector({'panel': 'http://127.0.0.1'}), lambda: agent.listing(['sleep', '5'], 0.1))`;
+  expect(ask(call)).toEqual([{ a: [1] }, ['units: Slow', 'units: Slow'], { a: [1] }, {}, ['units: Slow', 'units: Slow']]);
+  expect(ask("[agent.listing(['false']), agent.listing(['echo', 'x']), agent.listing(['there-is-no-such-program'])]")).toEqual([null, 'x\n', null]);
 });

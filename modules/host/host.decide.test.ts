@@ -87,3 +87,15 @@ it('a hole counts after a day, with the names of the programs', async () => {
   const failed = (count: number) => judge('service logins logins', report({ hasRoot: true, items: [{ kind: 'logins', name: 'logins', problem: null, values: { failed: count } }] }), past({ usual: async () => 3, range: async () => ({ min: count, max: count }) }));
   expect([(await failed(150))[0], await failed(400)]).toEqual(['OK', ['SLOW', 'Refused in the last hour: 400, usually 3']]);
 });
+
+it('what could not be read in time is not known, and not gone', async () => {
+  const late = (...unread: string[]) => report({ hasRoot: true, unread });
+  for (const topic of ['service nginx nginx', 'unit app', 'UNITS']) expect(await judge(topic, late('units: Slow'))).toBe('NO_REPORT');
+  expect(await judge('service peer wg0 AbCd1234', late('wireguard: Slow'))).toBe('NO_REPORT');
+  expect(await judge('service container docker web', late('docker: Slow'))).toBe('NO_REPORT');
+  // Something else that could not be read says nothing about these.
+  expect(await judge('service nginx nginx', late('wireguard: Slow'))).toEqual(['FAILED', 'It is not there any more']);
+  expect(await judge('unit app', late('docker: Slow'))).toEqual(['FAILED', 'It does not run']);
+  // What a kept answer says still counts.
+  expect(await judge('unit app', report({ unread: ['units: Slow'], units: { app: ['failed', 0, null] } }))).toEqual(['FAILED', 'It is "failed"']);
+});
