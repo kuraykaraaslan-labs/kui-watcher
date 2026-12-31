@@ -119,7 +119,7 @@ Most of the work here is to stay quiet about what does not matter.
 8. **Tell:** now, or collected once a day or week, with the difference in the message itself.
 
 If a page has a feed, that is offered instead of the page: it is exact and lighter for both sides. The first
-snapshot is only the starting point and sends nothing. For pages that only exist after JavaScript ran, phase 7 adds a browser.
+snapshot is only the starting point and sends nothing. For pages that only exist after JavaScript ran, there is a browser (phase 7): a fourth process, optional, with a user of its own. It keeps the same rules through a proxy beside it.
 
 **Manners:** a `User-Agent` that says what it is; `Retry-After` obeyed; longer pauses after 403, 429 and 5xx; `robots.txt`
 respected by default, and shown when it says no. Nothing pretends to be a person and nothing gets around a block.

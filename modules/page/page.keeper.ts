@@ -11,7 +11,7 @@ import type { FetchAnswer } from '@/modules/fetcher/fetcher.types';
 import { Site } from '@/modules/site/entities/Site';
 import { Watch } from '@/modules/watch/entities/Watch';
 import type { Verdict } from '@/modules/watch/watch.decide';
-import { excerptOf, hashOf, isWanted, judgePage, MOST_LOOKS, sharedLines } from './page.decide';
+import { excerptOf, hashOf, isWanted, judgePage, MOST_LOOKS, sharedLines, withPicture } from './page.decide';
 import { PageChange } from './entities/PageChange';
 import { PageSnapshot } from './entities/PageSnapshot';
 import PageMessages from './page.messages';
@@ -34,9 +34,9 @@ export async function snapshotLines(snapshotId: string | null): Promise<string[]
 /** What a look at a page means. `apply` writes it down, in the transaction that also stores the check. */
 export type Outcome = { verdict: Verdict; againSeconds: number | null; apply: (manager: EntityManager) => Promise<void> };
 
-export async function keepSnapshot(manager: EntityManager, watchId: string, text: Buffer, takenAt: Date): Promise<string> {
+export async function keepSnapshot(manager: EntityManager, watchId: string, text: Buffer, takenAt: Date, shot: string | null = null): Promise<string> {
   const snapshotId = randomUUID();
-  await manager.insert(PageSnapshot, { snapshotId, watchId, takenAt, text });
+  await manager.insert(PageSnapshot, { snapshotId, watchId, takenAt, text, shot: shot === null ? null : Buffer.from(shot, 'base64') });
   return snapshotId;
 }
 
@@ -59,19 +59,20 @@ export async function tidySnapshots(manager: EntityManager, watchId: string, bas
 }
 
 /** Everything that takes time is done here, outside of a transaction. */
-export async function digest(watch: Watch, answer: FetchAnswer, now: Date): Promise<Outcome> {
+export async function digest(watch: Watch, received: FetchAnswer, now: Date): Promise<Outcome> {
   const { watchId } = watch;
   const settings = watch.page!;
   const memory = PageMemorySchema.parse(watch.pageMemory ?? {});
+  const { answer, prints } = withPicture(received, settings.browser, memory.prints);
   const base = await snapshotLines(memory.baseId);
   const verdict = judgePage(answer, settings, base);
   const nothing = async (): Promise<void> => undefined;
   if (verdict.result === 'FAILED' || (answer.status === 304 && base)) return { verdict, againSeconds: null, apply: nothing };
   const lines = answer.page?.lines ?? [];
 
-  const remember = (manager: EntityManager, change: Partial<PageMemory>) => manager.update(Watch, { watchId }, { pageMemory: { ...memory, ...change } });
+  const remember = (manager: EntityManager, change: Partial<PageMemory>) => manager.update(Watch, { watchId }, { pageMemory: { ...memory, prints, ...change } });
   const forget = async (manager: EntityManager): Promise<void> => { if (memory.pendingId) await manager.delete(PageSnapshot, { snapshotId: memory.pendingId }); };
-  const keep = (manager: EntityManager, text: Buffer): Promise<string> => keepSnapshot(manager, watchId, text, now);
+  const keep = (manager: EntityManager, text: Buffer): Promise<string> => keepSnapshot(manager, watchId, text, now, answer.shot);
   /** With these the other side can say next time that nothing changed. */
   const marks = { etag: answer.headers.etag ?? null, lastModified: answer.headers['last-modified'] ?? null };
   const calm = { pendingId: null, looks: 0 };

@@ -18,7 +18,7 @@ const REDIRECTS = [301, 302, 303, 307, 308];
 /** Cookies can open a session, so they are not kept. */
 const NOT_KEPT = ['set-cookie', 'set-cookie2'];
 
-class FetchError extends Error {
+export class FetchError extends Error {
   constructor(public readonly reason: FetchFailure, detail: string) { super(detail); }
 }
 export type Resolve = (name: string, signal: AbortSignal) => Promise<string[]>;
@@ -56,7 +56,7 @@ function opened<T extends Socket>(socket: T, event: 'connect' | 'secureConnect',
 }
 
 /** To exactly the addresses that were checked, one after the other. */
-async function connectTo(addresses: string[], port: number, signal: AbortSignal): Promise<Socket> {
+export async function connectTo(addresses: string[], port: number, signal: AbortSignal): Promise<Socket> {
   let last: unknown;
   for (const [index, host] of addresses.entries()) {
     const isLast = index === addresses.length - 1;
@@ -107,24 +107,37 @@ function textOf(body: Buffer, contentType: string | undefined): string {
   }
 }
 
-function checkedUrl(text: string, base: URL | undefined, reason: FetchFailure): URL {
+export function checkedUrl(text: string, base: URL | undefined, reason: FetchFailure): URL {
   const url = URL.parse(text, base);
   if (!url || !['http:', 'https:'].includes(url.protocol)) throw new FetchError(reason, 'Only addresses with http and https are opened');
   if (url.username || url.password) throw new FetchError(reason, 'The address holds a user name or password');
   return url;
 }
 
-function failureOf(error: unknown, step: FetchStep, timeout: AbortSignal): NonNullable<FetchAnswer['failure']> {
+/** Where nothing has a time limit of its own. */
+export const NOT_ANSWERED = new AbortController().signal;
+
+export function failureOf(error: unknown, step: FetchStep, timeout: AbortSignal, seconds = FETCH_SECONDS): NonNullable<FetchAnswer['failure']> {
   const code = codeOf(error);
   const as = (reason: FetchFailure, detail: string) => ({ reason, step, detail: detail.slice(0, 500) });
   if (error instanceof FetchError) return as(error.reason, error.message);
-  if (timeout.aborted) return as('TIMEOUT', `No end after ${FETCH_SECONDS} seconds`);
+  if (timeout.aborted) return as('TIMEOUT', `No end after ${seconds} seconds`);
   if (code === 'ECONNREFUSED') return as('CONNECTION_REFUSED', 'The server takes no connection on this port');
   if (['ENETUNREACH', 'EHOSTUNREACH', 'ETIMEDOUT', 'EADDRNOTAVAIL', 'EACCES', 'EPERM'].includes(code)) return as('UNREACHABLE', `There is no way to the server (${code})`);
   if (step === 'TLS' && /CERT|SIGNED|SIGNATURE|CRL|HOSTNAME/.test(code)) return as('CERTIFICATE', `${(error as Error).message} (${code})`);
   if (step === 'BODY' && /^(Z_|ERR__?ERROR|ERR_BROTLI|ERR_PADDING|ERR__)/.test(code)) return as('BAD_ANSWER', `The answer could not be unpacked (${code})`);
   if (code.startsWith('HPE_')) return as('BAD_ANSWER', `The answer is not valid HTTP (${code})`);
   return as('CONNECTION_LOST', `The connection ended too early${code ? ` (${code})` : ''}`);
+}
+
+export const keptHeaders = (headers: Record<string, unknown>): Record<string, string> => Object.fromEntries(Object.entries(headers).filter(([name]) => !NOT_KEPT.includes(name)).slice(0, 50).map(([name, value]) => [name, String(value).slice(0, 500)]));
+
+/** Every address of a name that may be opened. It throws if there is none. */
+export async function checkedAddresses(host: string, port: number, guard: Guard, signal: AbortSignal, resolve: Resolve = resolveName): Promise<string[]> {
+  const all = isIP(host) ? [host] : await resolve(host, signal);
+  const checked = all.filter((address) => guard(address, port)).slice(0, MAX_ADDRESSES);
+  if (checked.length === 0) throw new FetchError('ADDRESS_REFUSED', 'This address is not on the public internet, so it is not opened');
+  return checked;
 }
 
 /**
@@ -141,7 +154,7 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
     const from = performance.now();
     try { return await work; } finally { spent[part] = (spent[part] ?? 0) + performance.now() - from; }
   }
-  const answer: Omit<FetchAnswer, 'steps' | 'failure'> = { url: order.url, redirects: 0, address: null, status: null, headers: {}, text: '', page: null, extract: null, extractProblem: null, size: 0, isCut: false, found: order.find.map(() => false) };
+  const answer: Omit<FetchAnswer, 'steps' | 'failure'> = { url: order.url, redirects: 0, address: null, status: null, headers: {}, text: '', page: null, extract: null, extractProblem: null, shot: null, print: null, size: 0, isCut: false, found: order.find.map(() => false) };
   let step: FetchStep = 'NAME';
   let failure: FetchAnswer['failure'] = null;
   let socket: Socket | undefined;
@@ -156,9 +169,7 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
       step = 'NAME';
       const host = url.hostname.replace(/^\[|\]$/g, '');
       const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
-      const all = isIP(host) ? [host] : await timed('name', resolve(host, signal));
-      const checked = all.filter((address) => guard(address, port)).slice(0, MAX_ADDRESSES);
-      if (checked.length === 0) throw new FetchError('ADDRESS_REFUSED', 'This address is not on the public internet, so it is not opened');
+      const checked = isIP(host) ? await checkedAddresses(host, port, guard, signal) : await timed('name', checkedAddresses(host, port, guard, signal, resolve));
 
       step = 'CONNECT';
       answer.address = checked[0]!;
@@ -176,10 +187,7 @@ export async function guardedFetch(input: FetchOrder, guard: Guard, stopped: Abo
       const defaults = { 'User-Agent': USER_AGENT, Accept: '*/*', 'Accept-Encoding': 'gzip, deflate, br' };
       const response = await timed('firstByte', ask(socket, url, method, body, { ...defaults, ...secrets }, signal));
       const status = response.statusCode ?? 0;
-      Object.assign(answer, {
-        url: url.href, status,
-        headers: Object.fromEntries(Object.entries(response.headers).filter(([name]) => !NOT_KEPT.includes(name)).slice(0, 50).map(([name, value]) => [name, String(value).slice(0, 500)])),
-      });
+      Object.assign(answer, { url: url.href, status, headers: keptHeaders(response.headers) });
 
       if (order.followRedirects && REDIRECTS.includes(status) && response.headers.location) {
         response.destroy();

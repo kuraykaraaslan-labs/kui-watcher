@@ -24,6 +24,8 @@ const PageMessages = {
   ROBOTS: 'The robots.txt of the site asks programs not to open this address.',
   TOO_MANY_PATTERNS: 'There are 100 patterns already. Remove some in the settings of the watch first.',
   FETCHER_AWAY: 'The fetcher does not answer, so nothing can be looked at.',
+  BROWSER_AWAY: 'There is no browser on this server, or it does not answer. docs/INSTALL.md tells how to add it.',
+  NO_SHOT: 'There is no picture of it.',
   changed: (change: Told, { rule, ruleText }: Pick<PageSettings, 'rule' | 'ruleText'>, link: string): Message => {
     const what = change.summary ?? (rule === 'CONTAINS' ? `"${cut(ruleText, 60)}" appeared` : rule === 'GONE' ? `"${cut(ruleText, 60)}" is gone` : 'changed');
     return {

@@ -98,6 +98,9 @@ export const FetchAnswerSchema = z.object({
   extract: ExtractSchema.nullable().default(null),
   /** Why there is none although the answer came. */
   extractProblem: z.string().nullable().default(null),
+  /** Only from the browser: a picture of the page (JPEG), and the colours of the part that is compared; both base64. */
+  shot: z.string().nullable().default(null),
+  print: z.string().nullable().default(null),
   failure: z.object({ reason: FetchFailureEnum, step: FetchStepEnum, detail: z.string() }).nullable(),
 });
 export type FetchAnswer = z.infer<typeof FetchAnswerSchema>;

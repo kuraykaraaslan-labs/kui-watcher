@@ -76,6 +76,17 @@ export function ChangeDetail({ changeId }: { changeId: string }) {
             {rows.map((row, index) => <Row key={index} row={row} onIgnore={(pattern) => act(() => axiosInstance.post(`${path}/ignore`, { pattern }), 'From now on this is ignored. You can take it back in the settings of the watch.')} />)}
           </div>
         ))}
+        {(change.shots.before || change.shots.after) && (
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {(['before', 'after'] as const).map((side) => change.shots[side] && (
+              <figure key={side} className="space-y-1">
+                <figcaption className="text-xs font-medium text-text-secondary">{side === 'before' ? 'Before' : 'Now'}, without most of its pictures</figcaption>
+                {/* eslint-disable-next-line @next/next/no-img-element -- behind the sign-in, so nothing may keep a copy of it */}
+                <a href={`/api${path}/shot?side=${side}`} target="_blank" rel="noreferrer"><img src={`/api${path}/shot?side=${side}`} alt={side === 'before' ? 'The page before' : 'The page now'} loading="lazy" className="max-h-96 w-full rounded-lg border border-border object-cover object-top" /></a>
+              </figure>
+            ))}
+          </div>
+        )}
         {change.isCut && <p className="mt-3 text-sm text-text-secondary">Only the beginning is shown.</p>}
       </Card>
     </div>

@@ -3,13 +3,26 @@
 **Goal:** pages that are built by JavaScript can be followed.
 
 **Tasks**
-- [ ] A watch can switch to a headless browser; it is suggested when the plain page has almost no text.
+- [x] A watch can switch to a headless browser; it is suggested when the plain page has almost no text.
 - [ ] One page at a time, a fresh profile each, with its own user, sandbox, memory limit and time limit. The network rules of the fetcher hold for every request of the page.
-- [ ] Wait for a part to appear; click away a cookie notice named by the owner; block images, fonts and video.
-- [ ] A screenshot with every change; optional comparison of a region of the picture, with a tolerance.
-- [ ] The shortest interval is 15 minutes.
+- [x] Wait for a part to appear; click away a cookie notice named by the owner; block images, fonts and video.
+- [x] A screenshot with every change; optional comparison of a region of the picture, with a tolerance.
+- [x] The shortest interval is 15 minutes.
 
 **Done when**
 - [ ] A page without any text in its HTML is followed correctly for a week.
-- [ ] A page that uses all memory ends its own browser and nothing else.
-- [ ] A script in a page cannot reach a private address.
+- [x] A page that uses all memory ends its own browser and nothing else.
+- [x] A script in a page cannot reach a private address.
+
+**Notes**
+- The browser is a process of its own (`browser/index.ts`) and optional: `kui-watcher-browser on` on the server. Without it a page that
+  seems to need one says so.
+- All of its traffic goes through a proxy that lives as long as the page. The proxy resolves the names, checks each address like the
+  fetcher and connects to exactly the checked one. WebRTC and QUIC, which would go around it, are off.
+- Tried with a real browser: requests, frames, redirects, windows, beacons, WebSockets and WebRTC to `127.0.0.1` in six spellings.
+- Memory is counted over all processes of the browser five times a second. A page gets 700 MB and 60 seconds.
+- A part that is compared as a picture is reduced to 48 x 48 average colours. It takes part in the comparison as a line of text, so
+  confirmation, rules and messages are the same as for text.
+- Text in frames and in shadow DOM is not read; such a part can be compared as a picture.
+- **Not done yet:** a week with a real page. One page at a time, a fresh profile, the limits and the rules of the fetcher are tested; the user, the unit with its sandbox and the
+  firewall have not run on a server so far, so that task stays open.

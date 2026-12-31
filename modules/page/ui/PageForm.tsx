@@ -10,12 +10,15 @@ import { axiosInstance, errorMessage } from '@/libs/axios';
 import { NotifyFields } from '@/modules/watch/ui/NotifyFields';
 import { ownTimeZone, RhythmFields } from '@/modules/watch/ui/RhythmFields';
 import type { WatchDetails } from '@/modules/watch/watch.types';
-import { DEFAULT_PAGE_SECONDS, MIN_PAGE_SECONDS, PageWatchDTO, type LookResult, type PageWatchForm, type PageWatchInput } from '../page.dto';
+import { DEFAULT_PAGE_SECONDS, MIN_BROWSER_SECONDS, MIN_PAGE_SECONDS, PageWatchDTO, type LookResult, type PageWatchForm, type PageWatchInput } from '../page.dto';
+import { BrowserFields, NEW_BROWSER } from './BrowserFields';
 import type { PageRule, PageTell } from '../page.types';
 
 const TIMES = '0 9 * * 1-5';
 /** Three looks with a pause between them; a slow page takes twenty seconds each time. */
 const LOOK_TIMEOUT_MS = 100_000;
+/** With a browser, which may be busy with another page. */
+const BROWSER_LOOK_TIMEOUT_MS = 280_000;
 const RULES: { value: PageRule; label: string }[] = [
   { value: 'ANY', label: 'Every change' }, { value: 'ADDED', label: 'Only new text' }, { value: 'CONTAINS', label: 'A text appears' }, { value: 'GONE', label: 'A text goes away' }, { value: 'WORDS', label: 'Only if many words change' },
 ];
@@ -29,7 +32,7 @@ function startOf(watch: WatchDetails | null, siteName: string): PageWatchForm {
   const page = watch?.page;
   return {
     name: watch?.name ?? 'Anything new?', siteName, url: watch?.url ?? '', rhythm: watch?.schedule ? 'TIMES' : 'INTERVAL', intervalSeconds: watch?.intervalSeconds ?? DEFAULT_PAGE_SECONDS, schedule: watch?.schedule ?? TIMES, timeZone: watch?.timeZone ?? ownTimeZone(),
-    parts: joined(page?.parts), leaveOut: joined(page?.leaveOut), ignore: joined(page?.ignore), rule: page?.rule ?? 'ANY', ruleText: page?.ruleText ?? '', ruleWords: page?.ruleWords ?? 10, tell: page?.tell ?? 'NOW', respectRobots: page?.respectRobots ?? true, channelIds: watch?.channelIds ?? null,
+    parts: joined(page?.parts), leaveOut: joined(page?.leaveOut), ignore: joined(page?.ignore), rule: page?.rule ?? 'ANY', ruleText: page?.ruleText ?? '', ruleWords: page?.ruleWords ?? 10, tell: page?.tell ?? 'NOW', respectRobots: page?.respectRobots ?? true, browser: page?.browser ?? null, channelIds: watch?.channelIds ?? null,
   };
 }
 
@@ -52,15 +55,15 @@ export function PageForm({ watch, siteName }: { watch: WatchDetails | null; site
   const [hasLearned, setLearned] = useState(false);
   const form = useForm<PageWatchForm, unknown, PageWatchInput>({ resolver: zodResolver(PageWatchDTO), defaultValues: startOf(watch, siteName) });
   const { register, control, handleSubmit, setValue, getValues, trigger, formState: { errors, isSubmitting } } = form;
-  const [parts, ignore, rule] = useWatch({ control, name: ['parts', 'ignore', 'rule'] });
+  const [parts, ignore, rule, browser] = useWatch({ control, name: ['parts', 'ignore', 'rule', 'browser'] });
   const isOpen = watch !== null || look !== null;
 
   /** The first look shows the page at once; then two more find out what is different every time. */
   async function lookAt(learn: boolean): Promise<void> {
-    if (!await trigger(['url', 'parts', 'leaveOut', 'ignore'])) return;
+    if (!await trigger(['url', 'parts', 'leaveOut', 'ignore', 'browser'])) return;
     setFailure(null);
-    const { url, parts: chosen, leaveOut, ignore: patterns, respectRobots } = getValues();
-    const ask = async (isLearning: boolean): Promise<LookResult> => (await axiosInstance.post<LookResult>('/pages/look', { url, parts: chosen, leaveOut, ignore: isLearning ? '' : patterns, respectRobots, learn: isLearning }, { timeout: LOOK_TIMEOUT_MS })).data;
+    const { url, parts: chosen, leaveOut, ignore: patterns, respectRobots, browser: inBrowser } = getValues();
+    const ask = async (isLearning: boolean): Promise<LookResult> => (await axiosInstance.post<LookResult>('/pages/look', { url, parts: chosen, leaveOut, ignore: isLearning ? '' : patterns, respectRobots, browser: inBrowser, learn: isLearning }, { timeout: inBrowser ? BROWSER_LOOK_TIMEOUT_MS : LOOK_TIMEOUT_MS })).data;
     try {
       setWorking('LOOK');
       const seen = await ask(false);
@@ -98,8 +101,15 @@ export function PageForm({ watch, siteName }: { watch: WatchDetails | null; site
           <div className="space-y-4">
             <Input id="url" label="Address" required placeholder="https://example.com/news" error={errors.url?.message} {...register('url')} />
             <Controller control={control} name="respectRobots" render={({ field }) => <Toggle id="respectRobots" label="Respect robots.txt" description="In this file a site says what programs may open" checked={field.value ?? true} onChange={field.onChange} />} />
+            {(browser || look?.hasBrowser) && <BrowserFields />}
             <Button type="button" variant={isOpen ? 'outline' : 'primary'} loading={working === 'LOOK'} disabled={working !== null} onClick={() => void lookAt(!hasLearned)}>{look ? 'Look again' : 'Look at the page'}</Button>
-            {look?.problem && <AlertBanner variant="warning" title={look.problem.title} message={`${look.problem.detail}${look.isAllowed ? '' : ' You can switch this off above if you may open it.'}`} />}
+            {look?.problem && !look.needsBrowser && <AlertBanner variant="warning" title={look.problem.title} message={`${look.problem.detail}${look.isAllowed ? '' : ' You can switch this off above if you may open it.'}`} />}
+            {look?.needsBrowser && !browser && (
+              <div className="space-y-2">
+                <AlertBanner variant="info" title="There is almost no text" message={look.hasBrowser ? 'Probably scripts fill this page. A browser can run them.' : 'Probably scripts fill this page. For that a browser is needed, and there is none on this server; docs/INSTALL.md tells how to add it.'} />
+                {look.hasBrowser && <Button type="button" variant="outline" size="sm" disabled={working !== null} onClick={() => { setValue('browser', NEW_BROWSER); void lookAt(true); }}>Look again with a browser</Button>}
+              </div>
+            )}
             {look && look.feeds.length > 0 && <AlertBanner variant="info" title="This page has a feed" message="A feed lists new entries exactly, and is lighter for both sides." />}
             {look && look.feeds.length > 0 && <div className="flex flex-wrap gap-2">{look.feeds.map(({ title, url }) => <Button key={url} as={Link} variant="outline" size="sm" href={`/sources/new?${new URLSearchParams({ kind: 'FEED', url, site: getValues('siteName') ?? '' })}`}>Watch the feed instead: {(title || url).slice(0, 80)}</Button>)}</div>}
           </div>
@@ -146,7 +156,7 @@ export function PageForm({ watch, siteName }: { watch: WatchDetails | null; site
                 <Input id="name" label="Name" required placeholder="Anything new?" error={errors.name?.message} {...register('name')} />
                 {!watch && <Input id="siteName" label="Site" hint="It is added if there is none with this name. Empty: the host" error={errors.siteName?.message} {...register('siteName')} />}
               </div>
-              <RhythmFields minSeconds={MIN_PAGE_SECONDS} />
+              <RhythmFields minSeconds={browser ? MIN_BROWSER_SECONDS : MIN_PAGE_SECONDS} />
               <div className="grid gap-4 sm:grid-cols-2">
                 <Select id="rule" label="Tell me about" options={RULES} {...register('rule')} />
                 {(rule === 'CONTAINS' || rule === 'GONE') && <Input id="ruleText" label="Text" required hint="Large and small letters are the same" error={errors.ruleText?.message} {...register('ruleText')} />}

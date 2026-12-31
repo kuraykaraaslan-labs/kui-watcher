@@ -21,4 +21,8 @@ export class PageSnapshot {
   /** One line per line of the page, with gzip. */
   @Column({ type: 'bytea' })
   text: Buffer;
+
+  /** How the page looked, as JPEG. Only if it was opened in a browser. */
+  @Column({ type: 'bytea', nullable: true, select: false })
+  shot: Buffer | null;
 }

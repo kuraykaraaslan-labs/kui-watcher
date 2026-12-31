@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BrowserSettingsSchema } from '@/modules/browser/browser.types';
 import { ReadOrderSchema } from '@/modules/fetcher/fetcher.types';
 
 /** ANY: every change. ADDED: only if there is new text. CONTAINS, GONE: when a text appears or goes away. WORDS: at least so many words. */
@@ -20,6 +21,8 @@ export const PageSettingsSchema = z.object({
   ruleWords: z.number().int(),
   tell: PageTellEnum,
   respectRobots: z.boolean(),
+  /** Opened in a browser, because only its scripts fill it. */
+  browser: BrowserSettingsSchema.nullable().default(null),
 });
 export type PageSettings = z.infer<typeof PageSettingsSchema>;
 
@@ -39,6 +42,8 @@ export const PageMemorySchema = z.object({
   number: z.number().nullable().default(null),
   isOver: z.boolean().default(false),
   pending: z.string().nullable().default(null),
+  /** Of the part that is compared as a picture: how it looked, the last one first. */
+  prints: z.array(z.object({ id: z.string(), print: z.string() })).default([]),
 });
 export type PageMemory = z.infer<typeof PageMemorySchema>;
 
@@ -65,4 +70,5 @@ export type ChangeRow =
   /** `ignore`: the pattern for "ignore this from now on". */
   | { kind: 'CHANGED' | 'ADDED' | 'REMOVED'; pieces: { kind: 'SAME' | 'ADDED' | 'REMOVED'; text: string }[]; ignore: string | null };
 /** `rows` is null when the old texts are not kept any more. */
-export type PageChangeDetails = PageChangeRow & { rows: ChangeRow[] | null; isCut: boolean };
+/** `shots`: whether there is a picture of the page from before and after. */
+export type PageChangeDetails = PageChangeRow & { rows: ChangeRow[] | null; isCut: boolean; shots: { before: boolean; after: boolean } };

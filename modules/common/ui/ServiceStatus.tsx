@@ -5,7 +5,7 @@ import axios from 'axios';
 import { useEffect, useState } from 'react';
 import { HealthSchema, type Health } from '../health.types';
 
-const SERVICES = [['database', 'PostgreSQL'], ['worker', 'Worker'], ['fetcher', 'Fetcher']] as const;
+const SERVICES = [['database', 'PostgreSQL'], ['worker', 'Worker'], ['fetcher', 'Fetcher'], ['browser', 'Browser']] as const;
 const REFRESH_MS = 15_000;
 
 /** Loads again by itself: a watcher that has stopped must be noticed on a page that is left open. */
@@ -32,7 +32,7 @@ export function ServiceStatus() {
       <Card title="Services">
         {health ? (
           <dl className="divide-y divide-border">
-            {SERVICES.map(([key, label]) => (
+            {SERVICES.filter(([key]) => health[key]).map(([key, label]) => (
               <div key={key} className="flex items-center justify-between py-2 first:pt-0 last:pb-0">
                 <dt className="text-sm text-text-primary">{label}</dt>
                 <dd><Badge variant={health[key] === 'ok' ? 'success' : 'error'} dot>{health[key] === 'ok' ? 'Running' : 'Down'}</Badge></dd>

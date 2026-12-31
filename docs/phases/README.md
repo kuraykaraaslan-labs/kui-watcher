@@ -12,7 +12,7 @@ only when every line under "Done when" has been checked for real.
 | 4 | [Installation](04-installation.md) | It runs outside, and somebody watches the watcher | 3 | Planned |
 | 5 | [Changes in pages](05-changes-in-pages.md) | You see what changed on a page of others | 0, 2, 3 | Built, 31 December 2026; the week with real pages waits for phase 0 |
 | 6 | [Feeds, values and versions](06-feeds-values-versions.md) | New entries, prices, releases | 5 | Built, 31 December 2026; a real change of a real site for each kind is still awaited |
-| 7 | [Pages that need a browser](07-browser.md) | Pages built by JavaScript can be followed | 5 | Planned |
+| 7 | [Pages that need a browser](07-browser.md) | Pages built by JavaScript can be followed | 5 | Built, 31 December 2026; not yet tried on a server, nor for a week |
 | 8 | [Certificates, names and jobs](08-certificates-names-jobs.md) | Warnings before something ends, and about what did not happen | 3 | Planned |
 | 9 | [A second place](09-second-place.md) | "Down" is said only when two places agree | 4 | Planned |
 | 10 | [History and status page](10-history-and-status-page.md) | Uptime over months; a page to share | 3 | Planned |

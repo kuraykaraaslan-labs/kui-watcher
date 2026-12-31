@@ -2,13 +2,13 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
 import { logger } from '@/libs/logger';
-import { pageOrder, pauseAfter } from '@/modules/page/page.decide';
+import { browserOrder, pageOrder, pauseAfter } from '@/modules/page/page.decide';
 import { digest, tellReadable, type Outcome } from '@/modules/page/page.keeper';
 import PageMessages from '@/modules/page/page.messages';
 import { Robots } from '@/modules/page/page.robots';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { Check } from '@/modules/check/entities/Check';
-import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
+import { BROWSER_TIMEOUT_MS, fetchThroughFetcher, openInBrowser } from '@/modules/fetcher/fetcher.client';
 import { FETCH_SECONDS, type FetchAnswer } from '@/modules/fetcher/fetcher.types';
 import IncidentService from '@/modules/incident/incident.service';
 import { digestSource, lookAt, MAPS_MS } from '@/modules/source/source.keeper';
@@ -27,7 +27,7 @@ const LEASE_MS = (FETCH_SECONDS + 7) * 1000 + REFERENCE_MS;
 const LATE_MS = 60_000;
 
 /** For a page the robots.txt is read first. */
-const leaseOf = ({ watchKind }: Watch): number => LEASE_MS + (watchKind === 'HTTP' ? 0 : (FETCH_SECONDS + 3) * 1000 + (watchKind === 'SITEMAP' ? MAPS_MS : 0));
+const leaseOf = ({ watchKind, page }: Watch): number => LEASE_MS + (page?.browser ? BROWSER_TIMEOUT_MS : watchKind === 'HTTP' ? 0 : (FETCH_SECONDS + 3) * 1000 + (watchKind === 'SITEMAP' ? MAPS_MS : 0));
 
 type Taken = { watch: Watch; leaseId: string; plannedAt: Date; startedAt: Date };
 
@@ -36,6 +36,8 @@ export class WatchKeeper {
   /** Host by lease: one connection at a time to each. */
   private readonly hosts = new Map<string, string>();
   private readonly working = new Set<Promise<void>>();
+  /** The lease of the watch that has the browser: there is one, and the others are not taken before it is free. */
+  private browsing: string | null = null;
 
   private readonly robots = new Robots((order) => fetchThroughFetcher(order, this.shutdown));
 
@@ -48,7 +50,7 @@ export class WatchKeeper {
       this.hosts.set(taken.leaseId, taken.watch.host);
       const work = this.perform(taken)
         .catch((error: unknown) => logger.error(`The check of ${taken.watch.name} could not be stored`, error))
-        .finally(() => { this.hosts.delete(taken.leaseId); this.working.delete(work); });
+        .finally(() => { this.hosts.delete(taken.leaseId); if (this.browsing === taken.leaseId) this.browsing = null; this.working.delete(work); });
       this.working.add(work);
     }
   }
@@ -59,15 +61,19 @@ export class WatchKeeper {
 
   private async take(now: Date): Promise<Taken[]> {
     return (await systemDataSource()).transaction(async (manager) => {
-      const due = `NOT "isPaused" AND "nextCheckAt" <= $1 AND ("leaseUntil" IS NULL OR "leaseUntil" <= $1)`;
+      const due = `NOT "isPaused" AND "nextCheckAt" <= $1 AND ("leaseUntil" IS NULL OR "leaseUntil" <= $1) AND ($4 OR coalesce("page"->'browser', 'null') = 'null')`;
       const rows: { watchId: string }[] = await manager.query(
         `SELECT "watchId" FROM "watch" WHERE ${due} AND "watchId" IN (
            SELECT DISTINCT ON ("host") "watchId" FROM "watch" WHERE ${due} AND "host" <> ALL($2::varchar[]) ORDER BY "host", "nextCheckAt"
-         ) ORDER BY "nextCheckAt" LIMIT $3 FOR UPDATE SKIP LOCKED`, [now, [...this.hosts.values()], MAX_AT_ONCE - this.hosts.size]);
+         ) ORDER BY "nextCheckAt" LIMIT $3 FOR UPDATE SKIP LOCKED`, [now, [...this.hosts.values()], MAX_AT_ONCE - this.hosts.size, this.browsing === null]);
       const taken: Taken[] = [];
       for (const { watchId } of rows) {
         const watch = await manager.findOneByOrFail(Watch, { watchId });
         const leaseId = randomUUID();
+        if (watch.page?.browser) {
+          if (this.browsing !== null) continue;
+          this.browsing = leaseId;
+        }
         const plannedAt = watch.nextCheckAt ?? now;
         await manager.update(Watch, { watchId }, { leaseId, leaseUntil: new Date(now.getTime() + leaseOf(watch)) });
         taken.push({ watch, leaseId, plannedAt, startedAt: now });
@@ -85,7 +91,8 @@ export class WatchKeeper {
       if (watch.watchKind === 'PAGE') {
         if (watch.page!.respectRobots && !await this.robots.allows(watch.url)) verdict = { result: 'FAILED', reason: 'ROBOTS', detail: PageMessages.ROBOTS };
         else {
-          answer = await fetchThroughFetcher(pageOrder(watch.url, watch.page!, watch.pageMemory), this.shutdown);
+          const { browser } = watch.page!;
+          answer = await (browser ? openInBrowser(browserOrder(watch.url, watch.page!, browser), this.shutdown) : fetchThroughFetcher(pageOrder(watch.url, watch.page!, watch.pageMemory), this.shutdown));
           outcome = await digest(watch, answer, startedAt);
           verdict = outcome.verdict;
         }

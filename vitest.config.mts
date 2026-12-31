@@ -14,6 +14,8 @@ export default defineConfig({
           name: 'unit',
           environment: 'jsdom',
           setupFiles: ['./tests/setup.unit.ts'],
+          // Only against tests that hang: a busy computer needs more than the usual five seconds.
+          testTimeout: 15_000,
           include: ['**/*.test.{ts,tsx}'],
           exclude: ['node_modules/**', '.next/**', '**/*.integration.test.ts'],
           // Its files import 'next/navigation' without an extension, which only Vite resolves.

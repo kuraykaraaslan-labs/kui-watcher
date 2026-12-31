@@ -4,7 +4,7 @@ import { advance, judge, statusRanges, wantedTexts, type Standing, type Verdict 
 import type { HttpSettings } from './watch.types';
 
 const settings: HttpSettings = { method: 'GET', followRedirects: true, expectedStatus: '200-299, 401', mustContain: '', mustNotContain: '', slowMs: 1_000 };
-const answer = (change: Partial<FetchAnswer> = {}): FetchAnswer => ({ url: 'https://example.com/', redirects: 0, address: null, status: 200, headers: {}, text: '', size: 0, isCut: false, found: [], page: null, extract: null, extractProblem: null, failure: null, steps: { name: 1, connect: 1, tls: 1, firstByte: 1, total: 10 }, ...change });
+const answer = (change: Partial<FetchAnswer> = {}): FetchAnswer => ({ url: 'https://example.com/', redirects: 0, address: null, status: 200, headers: {}, text: '', size: 0, isCut: false, found: [], page: null, extract: null, extractProblem: null, shot: null, print: null, failure: null, steps: { name: 1, connect: 1, tls: 1, firstByte: 1, total: 10 }, ...change });
 
 it('judges status, texts and duration', () => {
   expect(judge(answer(), settings).result).toBe('OK');

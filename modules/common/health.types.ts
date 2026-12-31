@@ -7,6 +7,8 @@ export const HealthSchema = z.object({
   database: ServiceStateEnum,
   worker: ServiceStateEnum,
   fetcher: ServiceStateEnum,
+  /** Only if there should be one. Without it everything else is still checked, so it does not count for `status`. */
+  browser: ServiceStateEnum.optional(),
 });
 
 export type ServiceState = z.infer<typeof ServiceStateEnum>;

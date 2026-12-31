@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { diffArrays } from 'diff';
+import type { BrowserOrder, BrowserSettings } from '@/modules/browser/browser.types';
+import { differenceOf } from '@/modules/browser/browser.print';
 import type { FetchAnswer, FetchOrder } from '@/modules/fetcher/fetcher.types';
 import type { Verdict } from '@/modules/watch/watch.decide';
 import type { CheckReason } from '@/modules/watch/watch.types';
@@ -19,6 +21,16 @@ export function pageOrder(url: string, { parts, leaveOut }: Pick<PageSettings, '
   return { url, read: { parts, leaveOut, outline: false }, headers: { Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1', ...(etag ? { 'If-None-Match': etag } : {}), ...(lastModified ? { 'If-Modified-Since': lastModified } : {}) } };
 }
 
+export const browserOrder = (url: string, { parts, leaveOut }: Pick<PageSettings, 'parts' | 'leaveOut'>, { waitFor, clickAway, region }: Omit<BrowserSettings, 'tolerance'>): BrowserOrder => ({ url, read: { parts, leaveOut, outline: false }, waitFor, clickAway, region });
+
+/** A picture takes part in the comparison as a line: the same name as long as it looks the same, a new one when it does not. */
+export function withPicture(answer: FetchAnswer, browser: BrowserSettings | null | undefined, prints: PageMemory['prints']): { answer: FetchAnswer; prints: PageMemory['prints'] } {
+  const { page, print } = answer;
+  if (!browser?.region || !page || !print) return { answer, prints };
+  const known = prints.find((one) => differenceOf(one.print, print) <= browser.tolerance) ?? { id: createHash('sha256').update(print).digest('hex').slice(0, 8), print };
+  return { answer: { ...answer, page: { ...page, lines: [...page.lines, `[Picture of ${browser.region}: ${known.id}]`] } }, prints: [known, ...prints.filter(({ id }) => id !== known.id)].slice(0, 5) };
+}
+
 /** What a watch of another kind than HTTP has in its place; it means nothing there. */
 export const HTTP = { method: 'GET', followRedirects: true, expectedStatus: '200-299', mustContain: '', mustNotContain: '', slowMs: null } as const;
 
@@ -34,7 +46,7 @@ export function refusalOf({ failure, status, headers }: FetchAnswer): Verdict | 
 }
 
 /** Can this be compared at all? What cannot is told once, and is never a change. `before`: the text it would be compared with. */
-export function judgePage(answer: FetchAnswer, { parts }: Pick<PageSettings, 'parts'>, before: string[] | null): Verdict {
+export function judgePage(answer: FetchAnswer, { parts, browser }: Pick<PageSettings, 'parts'> & Partial<Pick<PageSettings, 'browser'>>, before: string[] | null): Verdict {
   const { status, headers, page, redirects } = answer;
   if (status === 304) return FINE;
   if (page?.hasCaptcha && charsOf(page.lines) < SHORT) return failed('BLOCKED', 'The site asks whether a person is there (captcha)');
@@ -42,10 +54,10 @@ export function judgePage(answer: FetchAnswer, { parts }: Pick<PageSettings, 'pa
   if (refusal) return refusal;
   if (!page) return failed('NOT_A_PAGE', `This is not a page with text, but ${headers['content-type']?.split(';')[0] ?? 'unknown'}`);
   if (page.hasPassword && redirects > 0 && charsOf(page.lines) < SHORT) return failed('NEEDS_LOGIN', 'The address leads to a sign-in');
-  if (page.isMissing) return failed('PART_MISSING', `The chosen part is not on the page any more: ${parts.join(', ').slice(0, 200)}`);
+  if (page.isMissing) return failed('PART_MISSING', `The chosen part is not on the page any more: ${[...parts, browser?.waitFor, browser?.region].filter(Boolean).join(', ').slice(0, 200)}`);
   const chars = charsOf(page.lines);
   // A chosen part may be as short as a price.
-  if (parts.length > 0 ? chars === 0 : chars < MIN_CHARS) return failed('ALMOST_EMPTY', 'There is almost no text. The page may need a browser');
+  if (parts.length > 0 ? chars === 0 : chars < MIN_CHARS) return failed('ALMOST_EMPTY', browser ? 'There is almost no text, also in the browser' : 'There is almost no text. The page may need a browser');
   const had = before ? charsOf(before) : 0;
   if (parts.length === 0 && had >= WAS_LONG && chars < had / 10) return failed('ALMOST_EMPTY', `Only ${chars} letters are left of ${had}`);
   return FINE;

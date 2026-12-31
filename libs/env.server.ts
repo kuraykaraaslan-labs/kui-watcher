@@ -12,6 +12,8 @@ const ServerEnvSchema = z.object({
   /** The panel's own address, for sign-in and for links in messages. */
   PANEL_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3500'),
   FETCHER_SOCKET: z.string().min(1).default('run/fetcher.sock'),
+  /** Of the process with the browser. Empty: there is none, and pages that need one cannot be watched. */
+  BROWSER_SOCKET: z.string().default(''),
   /** For messages by e-mail: smtps://user:password@host:465, both parts URL-encoded. */
   SMTP_URL: z.string().regex(/^(smtps?:\/\/.+)?$/, 'must be a smtps:// address').optional(),
   MAIL_FROM: z.union([z.literal(''), z.email()]).optional(),

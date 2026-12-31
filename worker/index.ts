@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { logger } from '@/libs/logger';
 import { systemDataSource } from '@/libs/typeorm';
-import { isFetcherAlive } from '@/modules/fetcher/fetcher.client';
+import { isBrowserAlive, isFetcherAlive } from '@/modules/fetcher/fetcher.client';
 import { DeliveryKeeper } from '@/modules/channel/delivery.keeper';
 import CheckService from '@/modules/check/check.service';
 import IncidentService from '@/modules/incident/incident.service';
@@ -24,10 +24,11 @@ async function repeat(name: string, everyMs: number, round: () => Promise<void>,
   }
 }
 
-/** The fetcher has no way into the database, so its heartbeat is written here. */
+/** The fetcher and the browser have no way into the database, so their heartbeats are written here. */
 async function beat(): Promise<void> {
   await ProcessService.beat('worker');
   if (await isFetcherAlive()) await ProcessService.beat('fetcher');
+  if (await isBrowserAlive()) await ProcessService.beat('browser');
 }
 
 async function main(): Promise<void> {

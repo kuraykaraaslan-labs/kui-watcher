@@ -2,9 +2,10 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AppError } from '@/libs/app-error';
+import { serverEnv } from '@/libs/env.server';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
-import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
+import { fetchThroughFetcher, isBrowserAlive, openInBrowser } from '@/modules/fetcher/fetcher.client';
 import { selectorProblem } from '@/modules/fetcher/fetcher.read';
 import type { FetchAnswer, FetchOrder } from '@/modules/fetcher/fetcher.types';
 import { Site } from '@/modules/site/entities/Site';
@@ -15,7 +16,7 @@ import WatchService, { rhythmOf } from '@/modules/watch/watch.service';
 import { PageChange } from './entities/PageChange';
 import { PageSnapshot } from './entities/PageSnapshot';
 import { compare } from './page.compare';
-import { HTTP, judgePage, pageOrder } from './page.decide';
+import { browserOrder, HTTP, judgePage, pageOrder } from './page.decide';
 import { LOOK_LINES, type ListChangesInput, type LookInput, type LookResult, type PageWatchInput } from './page.dto';
 import { snapshotLines } from './page.keeper';
 import PageMessages from './page.messages';
@@ -26,6 +27,8 @@ import { SafePageChangeSchema, type ChangeRow, type PageSettings, type SafePageC
 /** Between the looks that learn what always differs. */
 const LEARN_WAIT_MS = 3_000;
 const LEARN_LOOKS = 3;
+/** A page with less text is probably filled by its scripts. */
+const FEW_CHARS = 200;
 /** So many lines beside a change are shown, to know where it is. */
 const AROUND = 2;
 const MOST_ROWS = 1_000;
@@ -35,12 +38,22 @@ const ask = (order: FetchOrder): Promise<FetchAnswer> => fetchThroughFetcher(ord
   logger.error('A page could not be looked at', error);
   throw new AppError(PageMessages.FETCHER_AWAY, 503);
 });
+/** With the browser, if it is wanted. */
+async function open(url: string, page: Pick<PageSettings, 'parts' | 'leaveOut' | 'browser'>, outline: boolean): Promise<FetchAnswer> {
+  if (!page.browser) { const order = pageOrder(url, page, null); return ask({ ...order, read: { ...order.read, outline } }); }
+  if (!await isBrowserAlive()) throw new AppError(PageMessages.BROWSER_AWAY, 503);
+  const order = browserOrder(url, page, page.browser);
+  return openInBrowser({ ...order, read: { ...order.read, outline } }).catch((error: unknown) => {
+    logger.error('A page could not be opened in the browser', error);
+    throw new AppError(PageMessages.BROWSER_AWAY, 503);
+  });
+}
 const robots = new Robots(ask);
 
-const settingsOf = ({ parts, leaveOut, ignore, rule, ruleText, ruleWords, tell, respectRobots }: PageWatchInput): PageSettings => ({ parts, leaveOut, ignore, rule, ruleText, ruleWords, tell, respectRobots });
+const settingsOf = ({ parts, leaveOut, ignore, rule, ruleText, ruleWords, tell, respectRobots, browser }: PageWatchInput): PageSettings => ({ parts, leaveOut, ignore, rule, ruleText, ruleWords, tell, respectRobots, browser });
 
-function refuseSelectors({ parts, leaveOut }: Pick<PageSettings, 'parts' | 'leaveOut'>): void {
-  for (const selector of [...parts, ...leaveOut]) {
+function refuseSelectors({ parts, leaveOut, browser }: Pick<PageSettings, 'parts' | 'leaveOut' | 'browser'>): void {
+  for (const selector of [...parts, ...leaveOut, ...[browser?.waitFor, browser?.clickAway, browser?.region].filter((text) => typeof text === 'string' && text !== '')] as string[]) {
     const problem = selectorProblem(selector);
     if (problem) throw new AppError(PageMessages.selector(selector, problem), 400);
   }
@@ -51,24 +64,25 @@ const withPage = (change: PageChange): ChangeOf => ({ ...SafePageChangeSchema.pa
 
 export default class PageService {
   /** The same as a check would see, and stores nothing. */
-  static async look({ url, parts, leaveOut, ignore, respectRobots, learn }: LookInput): Promise<LookResult> {
-    refuseSelectors({ parts, leaveOut });
+  static async look({ url, parts, leaveOut, ignore, respectRobots, browser, learn }: LookInput): Promise<LookResult> {
+    refuseSelectors({ parts, leaveOut, browser });
     const isAllowed = await robots.allows(url);
-    const empty = { title: '', url, lines: [], lineCount: 0, outline: [], feeds: [], patterns: [], unstable: [], isAllowed };
+    const empty = { title: '', url, lines: [], lineCount: 0, outline: [], feeds: [], patterns: [], unstable: [], isAllowed, hasBrowser: Boolean(serverEnv().BROWSER_SOCKET), needsBrowser: false };
     if (respectRobots && !isAllowed) return { ...empty, problem: { title: REASONS.ROBOTS, detail: PageMessages.ROBOTS } };
-    const order = pageOrder(url, { parts, leaveOut }, null);
-    const answer = await ask({ ...order, read: { ...order.read, outline: true } });
+    const reading = { parts, leaveOut, browser };
+    const answer = await open(url, reading, true);
     const { page } = answer;
-    const verdict = judgePage(answer, { parts }, null);
+    const verdict = judgePage(answer, reading, null);
     const looks = page ? [withoutNoise(page.lines, ignore)] : [];
     for (let i = 1; learn && verdict.result === 'OK' && i < LEARN_LOOKS; i++) {
       await sleep(LEARN_WAIT_MS);
-      const again = await ask(order);
-      if (again.page && judgePage(again, { parts }, null).result === 'OK') looks.push(withoutNoise(again.page.lines, ignore));
+      const again = await open(url, reading, false);
+      if (again.page && judgePage(again, reading, null).result === 'OK') looks.push(withoutNoise(again.page.lines, ignore));
     }
     return {
       ...empty, url: answer.url, title: page?.title ?? '', problem: verdict.reason && { title: REASONS[verdict.reason], detail: verdict.detail ?? '' },
       lines: looks[0]?.slice(0, LOOK_LINES).map((line) => line.slice(0, 1_000)) ?? [], lineCount: looks[0]?.length ?? 0, outline: page?.outline ?? [], feeds: page?.feeds ?? [], ...learnNoise(looks),
+      needsBrowser: !browser && page !== null && answer.status === 200 && page.lines.join('').length < FEW_CHARS,
     };
   }
 
@@ -92,7 +106,7 @@ export default class PageService {
     await WatchService.edit(watchId, async (watch, manager) => {
       if (watch.watchKind !== 'PAGE') throw new AppError(WatchMessages.WRONG_KIND, 409);
       const [rhythm, page] = [rhythmOf(input), settingsOf(input)];
-      const reading = ({ parts, leaveOut }: PageSettings): string => JSON.stringify([parts, leaveOut]);
+      const reading = ({ parts, leaveOut, browser }: PageSettings): string => JSON.stringify([parts, leaveOut, browser ?? null]);
       // Another text is wanted, so the old one is nothing to compare with. The changes of before stay.
       const isElsewhere = watch.url !== input.url || reading(watch.page!) !== reading(page);
       await manager.update(Watch, { watchId }, {
@@ -115,10 +129,12 @@ export default class PageService {
   }
 
   /** With the old and the new text side by side, as long as both are kept. */
-  static async get(changeId: string): Promise<ChangeOf & { rows: ChangeRow[] | null; isCut: boolean }> {
+  static async get(changeId: string): Promise<ChangeOf & { rows: ChangeRow[] | null; isCut: boolean; shots: { before: boolean; after: boolean } }> {
     const change = await this.find(changeId);
+    const [{ before: hasBefore, after: hasAfter }] = await (await systemDataSource()).query(`SELECT EXISTS (SELECT 1 FROM "page_snapshot" WHERE "snapshotId" = $1 AND "shot" IS NOT NULL) AS before, EXISTS (SELECT 1 FROM "page_snapshot" WHERE "snapshotId" = $2 AND "shot" IS NOT NULL) AS after`, [change.beforeId, change.afterId]) as [{ before: boolean; after: boolean }];
+    const shots = { before: hasBefore, after: hasAfter };
     const [before, after] = [await snapshotLines(change.beforeId), await snapshotLines(change.afterId)];
-    if (!before || !after) return { ...withPage(change), rows: null, isCut: false };
+    if (!before || !after) return { ...withPage(change), rows: null, isCut: false, shots };
     const ignore = change.watch.page?.ignore ?? [];
     let texts = [before, after];
     try { texts = [withoutNoise(before, ignore), withoutNoise(after, ignore)]; } catch { /* A pattern that does not work is told by the watch itself. */ }
@@ -135,7 +151,16 @@ export default class PageService {
       const hidden = rest.length - tail.length;
       return [...(head.length > 0 ? [same(head)] : []), ...(hidden > 0 ? [same([], hidden)] : []), ...(tail.length > 0 ? [same(tail)] : [])];
     });
-    return { ...withPage(change), rows, isCut: all.length > MOST_ROWS };
+    return { ...withPage(change), rows, isCut: all.length > MOST_ROWS, shots };
+  }
+
+  /** How the page looked before or after. */
+  static async shot(changeId: string, side: 'before' | 'after'): Promise<Buffer> {
+    const change = await this.find(changeId);
+    const snapshotId = side === 'before' ? change.beforeId : change.afterId;
+    const row = snapshotId && await (await systemRepository(PageSnapshot)).findOne({ where: { snapshotId }, select: { snapshotId: true, shot: true } });
+    if (!row || !row.shot) throw new AppError(PageMessages.NO_SHOT, 404);
+    return row.shot;
   }
 
   static async mark(changeId: string, marks: { isRead?: boolean; isKept?: boolean }): Promise<void> {
