@@ -1,0 +1,18 @@
+import 'server-only';
+import { logger } from '@/libs/logger';
+import ProcessService from '@/modules/process/process.service';
+import type { Health } from './health.types';
+
+export default class HealthService {
+  static async check(): Promise<Health> {
+    try {
+      const alive = await ProcessService.alive();
+      const [worker, fetcher] = (['worker', 'fetcher'] as const).map((name) => (alive.includes(name) ? 'ok' as const : 'down' as const)) as ['ok' | 'down', 'ok' | 'down'];
+      return { status: worker === 'ok' && fetcher === 'ok' ? 'ok' : 'down', database: 'ok', worker, fetcher };
+    } catch (error) {
+      logger.error('Health check failed: database', error);
+      // The heartbeats are in it, so nothing is known about the others.
+      return { status: 'down', database: 'down', worker: 'down', fetcher: 'down' };
+    }
+  }
+}

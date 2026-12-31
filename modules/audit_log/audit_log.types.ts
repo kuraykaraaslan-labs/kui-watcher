@@ -1,0 +1,19 @@
+import { z } from 'zod';
+
+export const AuditActionEnum = z.enum([
+  'SIGN_IN', 'SIGN_IN_FAILED', 'SIGN_OUT', 'SESSION_REUSED', 'USER_CREATED', 'SSO_ROLE_ACCEPTED', 'SSO_ROLE_REFUSED', 'SSO_ROLE_REMOVED',
+]);
+
+export const SafeAuditLogSchema = z.object({
+  auditLogId: z.uuid(),
+  userId: z.uuid().nullable(),
+  action: AuditActionEnum,
+  target: z.string(),
+  detail: z.string().nullable(),
+  createdAt: z.date(),
+});
+
+export type AuditAction = z.infer<typeof AuditActionEnum>;
+export type SafeAuditLog = z.infer<typeof SafeAuditLogSchema>;
+/** What the browser receives: dates arrive as ISO strings. */
+export type AuditLogRow = Omit<SafeAuditLog, 'createdAt'> & { createdAt: string };

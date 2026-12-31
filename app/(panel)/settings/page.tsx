@@ -1,0 +1,33 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { PageHeader } from '@kuraykaraaslan/kui-react/ui';
+
+export const metadata: Metadata = { title: 'Settings' };
+
+/** Links only: every module owns its settings page. */
+const SECTIONS = [
+  { href: '/settings/sign-in', title: 'Who may sign in', description: 'The roles of the other site that open this panel' },
+  { href: '/settings/account', title: 'Account', description: 'Who is signed in' },
+  { href: '/settings/audit-log', title: 'Audit log', description: 'Sign-ins and every change made in the panel' },
+];
+
+export default function SettingsPage() {
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Settings" />
+      <ul className="grid gap-4 sm:grid-cols-2">
+        {SECTIONS.map(({ href, title, description }) => (
+          <li key={href}>
+            <Link
+              href={href}
+              className="block h-full rounded-xl border border-border bg-surface-raised p-4 shadow-sm transition-colors hover:border-border-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+            >
+              <h2 className="font-medium text-text-primary">{title}</h2>
+              <p className="mt-1 text-sm text-text-secondary">{description}</p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

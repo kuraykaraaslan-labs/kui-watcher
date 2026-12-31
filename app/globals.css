@@ -1,0 +1,59 @@
+@import 'tailwindcss';
+@import '@kuraykaraaslan/kui-react/styles';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@source '../node_modules/@kuraykaraaslan/kui-react/dist';
+
+/* The mark, from brand/geometry.mjs. The yellow means one thing only: this is new. */
+:root { --brand: #3b82f6; --brand-new: #eab308; --brand-tile: #0f172a; }
+.dark { --brand: #60a5fa; --brand-tile: #020617; }
+
+/* kui-react ships the token values; this makes them Tailwind colours (bg-primary, text-text-secondary, ...). */
+@theme inline {
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-primary-fg: var(--primary-fg);
+  --color-secondary: var(--secondary);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-secondary-fg: var(--secondary-fg);
+  --color-secondary-active: var(--secondary-active);
+  --color-secondary-subtle: var(--secondary-subtle);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-surface-base: var(--surface-base);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-overlay: var(--surface-overlay);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-disabled: var(--text-disabled);
+  --color-text-inverse: var(--text-inverse);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-border-focus: var(--border-focus);
+  --color-success: var(--success);
+  --color-success-subtle: var(--success-subtle);
+  --color-success-fg: var(--success-fg);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-warning-fg: var(--warning-fg);
+  --color-error: var(--error);
+  --color-error-subtle: var(--error-subtle);
+  --color-error-fg: var(--error-fg);
+  --color-info: var(--info);
+  --color-info-subtle: var(--info-subtle);
+  --color-info-fg: var(--info-fg);
+  --color-brand: var(--brand);
+  --color-brand-new: var(--brand-new);
+  --color-brand-tile: var(--brand-tile);
+}
+
+@layer base {
+  html { color-scheme: light; }
+  html.dark { color-scheme: dark; }
+  body { background: var(--surface-base); color: var(--text-primary); }
+}

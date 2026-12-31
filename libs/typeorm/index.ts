@@ -1,0 +1,48 @@
+import 'server-only';
+import 'reflect-metadata';
+import { DataSource, type EntityTarget, type ObjectLiteral, type Repository } from 'typeorm';
+import { serverEnv } from '@/libs/env.server';
+import { AuditLog } from '@/modules/audit_log/entities/AuditLog';
+import { ProcessHeartbeat } from '@/modules/process/entities/ProcessHeartbeat';
+import { SsoAttempt } from '@/modules/sso/entities/SsoAttempt';
+import { SsoRole } from '@/modules/sso/entities/SsoRole';
+import { User } from '@/modules/user/entities/User';
+import { UserSession } from '@/modules/user_session/entities/UserSession';
+
+const ENTITIES = [User, UserSession, SsoRole, SsoAttempt, AuditLog, ProcessHeartbeat];
+
+export function createSystemDataSource(migrations: string[] = []): DataSource {
+  // With equal names TypeORM fails only on some writes, with a misleading message. Better to stop at the first query.
+  if (new Set(ENTITIES.map(({ name }) => name)).size !== ENTITIES.length) {
+    throw new Error('The build has shortened the names of the entity classes; server minification must stay off');
+  }
+  return new DataSource({
+    type: 'postgres',
+    url: serverEnv().DATABASE_URL,
+    entities: ENTITIES,
+    migrations,
+    // gen_random_uuid() is built into PostgreSQL, so no extension is needed.
+    uuidExtension: 'pgcrypto',
+    installExtensions: false,
+    synchronize: false,
+    logging: ['error'],
+    extra: { max: 5, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 10_000 },
+  });
+}
+
+let ready: Promise<DataSource> | undefined;
+
+/** The one DataSource of the process, connected on first use. A failed connection is retried on the next call. */
+export function systemDataSource(): Promise<DataSource> {
+  ready ??= createSystemDataSource()
+    .initialize()
+    .catch((error: unknown) => {
+      ready = undefined;
+      throw error;
+    });
+  return ready;
+}
+
+export async function systemRepository<T extends ObjectLiteral>(entity: EntityTarget<T>): Promise<Repository<T>> {
+  return (await systemDataSource()).getRepository(entity);
+}
