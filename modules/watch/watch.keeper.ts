@@ -12,6 +12,7 @@ import { BROWSER_TIMEOUT_MS, fetchThroughFetcher, openInBrowser } from '@/module
 import { FETCH_SECONDS, type FetchAnswer } from '@/modules/fetcher/fetcher.types';
 import { endOf, type Ends } from '@/modules/fact/fact.decide';
 import { digestFact, tellEnding, type FactLook } from '@/modules/fact/fact.keeper';
+import HistoryService from '@/modules/history/history.service';
 import IncidentService from '@/modules/incident/incident.service';
 import PlaceService from '@/modules/place/place.service';
 import type { SourceKind } from '@/modules/source/source.types';
@@ -180,6 +181,11 @@ export class WatchKeeper {
         if (next.state === 'ONE_PLACE') await PlaceService.tellOnlyHere(manager, watch, verdict.detail, now);
         if (next.state === 'SUSPECT') await this.askNeighbours(manager, watch, address ?? watch.serverAddress, now);
       }
+      if (startedAt.getTime() - plannedAt.getTime() > LATE_MS) await HistoryService.noteGap(manager, watchId, plannedAt);
+      if (!next || !verdict) await HistoryService.note(manager, watchId, 'UNKNOWN', startedAt);
+      else if (next.state === 'DOWN') await HistoryService.note(manager, watchId, 'DOWN', watch.watchState === 'SUSPECT' ? watch.stateSince : startedAt, isChanged ? await HistoryService.plannedUntil(manager, watch, now) : null);
+      // While a failure is being looked at, it stays what it was.
+      else if (next.state !== 'SUSPECT') await HistoryService.note(manager, watchId, 'UP', startedAt);
       const base = { watchId, startedAt, plannedAt };
       if (startedAt.getTime() - plannedAt.getTime() > LATE_MS && whyNot.reason !== 'WATCHER_AWAY') {
         await manager.insert(Check, { ...base, startedAt: new Date(startedAt.getTime() - 1), checkId: randomUUID(), checkResult: 'NOT_MEASURED', reason: 'WATCHER_AWAY', detail: WATCHER_AWAY_DETAIL });

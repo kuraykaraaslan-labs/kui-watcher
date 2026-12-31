@@ -1,6 +1,6 @@
 'use client';
 
-import { Badge, DataTable, type TableColumn } from '@kuraykaraaslan/kui-react/ui';
+import { Badge, Button, DataTable, type TableColumn } from '@kuraykaraaslan/kui-react/ui';
 import Link from 'next/link';
 import { axiosInstance } from '@/libs/axios';
 import { Time } from '@/modules/common/ui/Time';
@@ -34,5 +34,10 @@ async function fetchPage({ page, pageSize }: { page: number; pageSize: number })
 }
 
 export function IncidentList() {
-  return <DataTable<IncidentRow> mode="server" columns={COLUMNS} fetchPage={fetchPage} pageSize={25} searchable={false} caption="Incidents" rowId={(row) => row.incidentId} emptyMessage="Nothing has gone down so far." />;
+  return (
+    <div className="space-y-4">
+      <Button as="a" href="/api/incidents/export" variant="outline" size="sm">All as CSV</Button>
+      <DataTable<IncidentRow> mode="server" columns={COLUMNS} fetchPage={fetchPage} pageSize={25} searchable={false} caption="Incidents" rowId={(row) => row.incidentId} emptyMessage="Nothing has gone down so far." />
+    </div>
+  );
 }

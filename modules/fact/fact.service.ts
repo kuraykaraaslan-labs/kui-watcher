@@ -5,6 +5,7 @@ import { decryptSecret, encryptSecret, hashToken, randomToken } from '@/libs/cry
 import { serverEnv } from '@/libs/env.server';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
+import HistoryService from '@/modules/history/history.service';
 import IncidentService from '@/modules/incident/incident.service';
 import { HTTP } from '@/modules/page/page.decide';
 import { Site } from '@/modules/site/entities/Site';
@@ -67,7 +68,7 @@ export default class FactService {
       const isJob = input.watchKind === 'HEARTBEAT';
       const isElsewhere = watch.url !== url;
       await WatchService.refuseRing(manager, watchId, input.dependsOnId);
-      if (isElsewhere) await IncidentService.letGo(manager, watchId, now);
+      if (isElsewhere) { await IncidentService.letGo(manager, watchId, now); await HistoryService.cut(manager, watchId, now); }
       await manager.update(Watch, { watchId }, {
         name: input.name, url, host: isJob ? watchId : fact.host, fact, ...rhythm, dependsOnId: input.dependsOnId, channelIds: input.channelIds, ...(watch.isPaused ? {} : { nextCheckAt: now }), plannedAt: firstRegular(rhythm, watchId, now), leaseId: null, leaseUntil: null,
         // With another rhythm a job gets its whole time again.

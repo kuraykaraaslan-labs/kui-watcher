@@ -11,6 +11,7 @@ import { LoadState } from '@/modules/common/ui/LoadState';
 import { Time } from '@/modules/common/ui/Time';
 import { FACT_NAMES } from '@/modules/fact/fact.types';
 import { BeatCard } from '@/modules/fact/ui/BeatCard';
+import { Uptime } from '@/modules/history/ui/Uptime';
 import { SiteDialog } from '@/modules/site/ui/SiteDialog';
 import { PlacesTable } from '@/modules/place/ui/PlacesTable';
 import { RecentChanges } from '@/modules/page/ui/RecentChanges';
@@ -115,6 +116,7 @@ export function WatchDetail({ watchId }: { watchId: string }) {
           <LineChart series={[{ id: 'ms', name: 'All steps', data: points }]} xAxis="time" smooth={false} showLegend={false} yMin={0} yFormat={(value) => `${Math.round(value)} ms`} height={200} ariaLabel="Response time of the last checks" />
         </Card>
       )}
+      {!isPublished(watch.watchKind) && <Uptime watchId={watchId} />}
       {['HTTP', 'TCP', 'CERTIFICATE', 'DNS'].includes(watch.watchKind) && <PlacesTable watchId={watchId} />}
       <Card title="Checks" subtitle="Kept for 14 days">
         <DataTable<CheckRow>

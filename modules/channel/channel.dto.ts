@@ -33,6 +33,8 @@ export const ChannelDTO = z.object({
   say: z.string().trim().max(300, 'Use at most 300 letters').default(''),
   isActive: z.boolean().default(true),
   isSlowed: z.boolean().default(true),
+  /** Only for mail. */
+  isMonthly: z.boolean().default(true),
   position: z.coerce.number<number | string>().int().min(1, 'Use 1 or more').max(100).default(1),
   tags: TagsSchema,
   remindMinutes: z.union([z.literal('').transform(() => null), z.null(), z.coerce.number<number | string>().int().min(5, 'Use at least 5 minutes').max(10_080, 'Use at most a week')]).default(60),

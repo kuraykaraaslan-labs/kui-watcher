@@ -6,6 +6,9 @@ import { AuditLog } from '@/modules/audit_log/entities/AuditLog';
 import { Channel } from '@/modules/channel/entities/Channel';
 import { Delivery } from '@/modules/channel/entities/Delivery';
 import { Check } from '@/modules/check/entities/Check';
+import { CheckDay } from '@/modules/history/entities/CheckDay';
+import { CheckHour } from '@/modules/history/entities/CheckHour';
+import { WatchSpan } from '@/modules/history/entities/WatchSpan';
 import { Incident } from '@/modules/incident/entities/Incident';
 import { IncidentWatch } from '@/modules/incident/entities/IncidentWatch';
 import { Maintenance } from '@/modules/maintenance/entities/Maintenance';
@@ -18,11 +21,13 @@ import { Site } from '@/modules/site/entities/Site';
 import { WatchValue } from '@/modules/source/entities/WatchValue';
 import { SsoAttempt } from '@/modules/sso/entities/SsoAttempt';
 import { SsoRole } from '@/modules/sso/entities/SsoRole';
+import { StatusItem } from '@/modules/status_page/entities/StatusItem';
+import { StatusPage } from '@/modules/status_page/entities/StatusPage';
 import { User } from '@/modules/user/entities/User';
 import { UserSession } from '@/modules/user_session/entities/UserSession';
 import { Watch } from '@/modules/watch/entities/Watch';
 
-const ENTITIES = [User, UserSession, SsoRole, SsoAttempt, AuditLog, ProcessHeartbeat, Site, Watch, Check, Incident, IncidentWatch, Channel, Delivery, Maintenance, PageSnapshot, Place, PlaceCheck, PageChange, WatchValue];
+const ENTITIES = [User, UserSession, SsoRole, SsoAttempt, AuditLog, ProcessHeartbeat, Site, Watch, Check, Incident, IncidentWatch, Channel, Delivery, Maintenance, PageSnapshot, Place, PlaceCheck, PageChange, WatchValue, WatchSpan, CheckHour, CheckDay, StatusPage, StatusItem];
 
 export function createSystemDataSource(migrations: string[] = []): DataSource {
   // With equal names TypeORM fails only on some writes, with a misleading message. Better to stop at the first query.

@@ -8,6 +8,7 @@ import AuditLogService from '@/modules/audit_log/audit_log.service';
 import type { AuditAction } from '@/modules/audit_log/audit_log.types';
 import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
 import type { FetchAnswer, FetchOrder } from '@/modules/fetcher/fetcher.types';
+import HistoryService from '@/modules/history/history.service';
 import IncidentService from '@/modules/incident/incident.service';
 import { Watch } from './entities/Watch';
 import { judge, wantedTexts, type Verdict } from './watch.decide';
@@ -78,7 +79,7 @@ export default class WatchService {
       const rhythm = rhythmOf(input);
       const isElsewhere = watch.url !== input.url;
       await this.refuseRing(manager, watchId, input.dependsOnId);
-      if (isElsewhere) await IncidentService.letGo(manager, watchId, now);
+      if (isElsewhere) { await IncidentService.letGo(manager, watchId, now); await HistoryService.cut(manager, watchId, now); }
       await manager.update(Watch, { watchId }, {
         name: input.name, url: input.url, host: new URL(input.url).hostname, settings: settingsOf(input), ...rhythm, dependsOnId: input.dependsOnId, channelIds: input.channelIds, ...closeHeaders(watchId, completeHeaders(input, watch)),
         ...(input.sample !== undefined || isElsewhere ? { sample: storable(input.sample ?? null) } : {}),
@@ -94,7 +95,7 @@ export default class WatchService {
   static async setPaused(watchId: string, isPaused: boolean, userId: string, now = new Date()): Promise<void> {
     await this.edit(watchId, async (watch, manager) => {
       if (watch.isPaused === isPaused) return;
-      if (isPaused) await IncidentService.letGo(manager, watchId, now);
+      if (isPaused) { await IncidentService.letGo(manager, watchId, now); await HistoryService.cut(manager, watchId, now); }
       // Nothing is known about the time of the pause, so a state from before it does not count any more.
       await manager.update(Watch, { watchId }, {
         isPaused, leaseId: null, leaseUntil: null, nextCheckAt: isPaused ? null : now, plannedAt: firstRegular(watch, watchId, now),

@@ -15,7 +15,7 @@ only when every line under "Done when" has been checked for real.
 | 7 | [Pages that need a browser](07-browser.md) | Pages built by JavaScript can be followed | 5 | Built, 31 December 2026; not yet tried on a server, nor for a week |
 | 8 | [Certificates, names and jobs](08-certificates-names-jobs.md) | Warnings before something ends, and about what did not happen | 3 | Built, 31 December 2026 |
 | 9 | [A second place](09-second-place.md) | "Down" is said only when two places agree | 4 | Built, 31 December 2026; not yet tried on a server |
-| 10 | [History and status page](10-history-and-status-page.md) | Uptime over months; a page to share | 3 | Planned |
+| 10 | [History and status page](10-history-and-status-page.md) | Uptime over months; a page to share | 3 | Built, 31 December 2026 |
 | 11 | [Connections](11-connections.md) | kui-deployer, webhooks and an API | 4 | Planned |
 | 12 | [Server health](12-server-health.md) | A small agent tells how each server and its services are | 4 | Planned |
 | 13 | [Firewall and network](13-firewall-and-network.md) | Open is what should be open, and nothing else | 5, 12 | Planned |

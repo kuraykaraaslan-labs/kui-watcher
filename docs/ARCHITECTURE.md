@@ -155,7 +155,7 @@ who confirms it. Later a difference is either "that was me", which makes it the 
 - **Foreign pages are never shown as HTML** in the panel or in a mail; only as text.
 - Patterns of the owner run with a time limit, so one bad expression cannot stop the worker.
 - Headers and passwords of a watch are encrypted, never logged, and never sent to another host after a redirect.
-- A heartbeat address is a secret: only its hash is stored, and it answers the same for a wrong one.
+- A heartbeat address is a secret: its hash finds the job, the address itself is encrypted, and it answers the same for a wrong one.
 - The panel knows every server, port and weakness of the owner, so it is itself a target: no public page of its own except a
   status page, addresses and findings never in a mail in full, and an audit log of who looked at what under Security.
 - Ports are only scanned on hosts that the owner entered and that have proven by their agent that they belong to them.
@@ -168,7 +168,8 @@ who confirms it. Later a difference is either "that was me", which makes it the 
 |---|---|---|
 | `site`, `watch` | What is wanted, and the current state | Until deleted |
 | `check` | Every result: time, state, duration of each step, reason | 14 days, one partition per day |
-| `check_hour`, `check_day` | Uptime, median and 95th percentile | 90 days; always |
+| `check_hour`, `check_day` | Median and 95th percentile of the response times | 90 days; always |
+| `watch_span` | From when to when a watch was up, down or not measured | Always |
 | `incident` | Start, end, cause, messages sent | Always |
 | `snapshot` | Cleaned text, compressed, by hash | The last 50 per watch, and those with a change that was kept |
 | `change` | From, to, amount, read or not | Always |

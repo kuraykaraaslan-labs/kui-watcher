@@ -105,9 +105,9 @@ export default class ChannelService {
     await (await systemRepository(Channel)).update({ channelId }, { lastError: error.slice(0, 500), lastErrorAt: new Date() });
   }
 
-  private static columns(channelId: string, { name, channelKind, isActive, isSlowed, position, tags, remindMinutes, quietFrom, quietTo, timeZone }: ChannelInput, target: ChannelTarget) {
+  private static columns(channelId: string, { name, channelKind, isActive, isSlowed, isMonthly, position, tags, remindMinutes, quietFrom, quietTo, timeZone }: ChannelInput, target: ChannelTarget) {
     if (CHANNEL_NEEDS[channelKind].some((field) => target[field].length === 0)) throw new AppError(ChannelMessages.TARGET_MISSING, 400);
-    return { name, channelKind, isActive, isSlowed, position, tags, remindMinutes, quietFrom, quietTo, timeZone, shown: shownOf(target), target: encryptSecret(JSON.stringify(target), contextOf(channelId)) };
+    return { name, channelKind, isActive, isSlowed, isMonthly, position, tags, remindMinutes, quietFrom, quietTo, timeZone, shown: shownOf(target), target: encryptSecret(JSON.stringify(target), contextOf(channelId)) };
   }
 
   private static async find(manager: EntityManager, channelId: string): Promise<Channel> {

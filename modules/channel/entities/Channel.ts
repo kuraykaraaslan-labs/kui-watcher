@@ -27,6 +27,10 @@ export class Channel {
   @Column({ type: 'boolean', default: true })
   isSlowed: boolean;
 
+  /** Gets the summary of a month. Only mail. */
+  @Column({ type: 'boolean', default: true })
+  isMonthly: boolean;
+
   /** If one does not work, the next one by this number takes over. */
   @Column({ type: 'int', default: 1 })
   position: number;

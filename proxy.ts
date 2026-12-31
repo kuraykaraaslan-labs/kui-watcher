@@ -30,5 +30,5 @@ export function proxy(request: NextRequest): NextResponse {
   return NextResponse.redirect(login);
 }
 
-// Everything except the sign-in page, the icons and Next's own files.
-export const config = { matcher: ['/((?!login$|_next/|icon\\.svg$|apple-icon\\.png$).*)'] };
+// Everything except the sign-in page, the published status pages, the icons and Next's own files.
+export const config = { matcher: ['/((?!login$|status/|_next/|icon\\.svg$|apple-icon\\.png$).*)'] };
