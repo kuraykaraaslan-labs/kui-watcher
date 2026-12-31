@@ -1,0 +1,70 @@
+import { z } from 'zod';
+import { FetchFailureEnum, FetchMethodEnum } from '@/modules/fetcher/fetcher.types';
+
+export const WatchKindEnum = z.enum(['HTTP']);
+export type WatchKind = z.infer<typeof WatchKindEnum>;
+
+/** SUSPECT: it failed, and is being asked again before anything is said. */
+export const WatchStateEnum = z.enum(['NEW', 'UP', 'SLOW', 'SUSPECT', 'DOWN']);
+export type WatchState = z.infer<typeof WatchStateEnum>;
+
+export const CheckResultEnum = z.enum(['OK', 'SLOW', 'FAILED', 'NOT_MEASURED']);
+export type CheckResult = z.infer<typeof CheckResultEnum>;
+
+export const CheckReasonEnum = z.enum([...FetchFailureEnum.options, 'STATUS', 'TEXT_MISSING', 'TEXT_PRESENT', 'WATCHER_AWAY', 'FETCHER_AWAY']);
+export type CheckReason = z.infer<typeof CheckReasonEnum>;
+
+/** What makes an answer good. Kept as JSON, because each kind of watch has its own. */
+export const HttpSettingsSchema = z.object({
+  method: FetchMethodEnum,
+  followRedirects: z.boolean(),
+  /** Like "200-299, 401". */
+  expectedStatus: z.string(),
+  mustContain: z.string(),
+  mustNotContain: z.string(),
+  slowMs: z.number().int().nullable(),
+});
+export type HttpSettings = z.infer<typeof HttpSettingsSchema>;
+
+export const SAMPLE_CHARS = 16_384;
+/** An answer that the owner kept as an example of a good one. Written by strangers: show it as text only. */
+export const SampleSchema = z.object({
+  takenAt: z.iso.datetime(),
+  url: z.string().max(4_000),
+  status: z.number().int(),
+  headers: z.record(z.string().max(200), z.string().max(500)).refine((headers) => Object.keys(headers).length <= 50),
+  text: z.string().max(SAMPLE_CHARS),
+  totalMs: z.number().int().nonnegative(),
+});
+export type Sample = z.infer<typeof SampleSchema>;
+
+export const SafeWatchSchema = z.object({
+  watchId: z.uuid(),
+  siteId: z.uuid(),
+  name: z.string(),
+  watchKind: WatchKindEnum,
+  url: z.string(),
+  intervalSeconds: z.number().int().nullable(),
+  schedule: z.string().nullable(),
+  timeZone: z.string().nullable(),
+  settings: HttpSettingsSchema,
+  headerNames: z.array(z.string()),
+  isPaused: z.boolean(),
+  watchState: WatchStateEnum,
+  stateSince: z.date(),
+  /** False: the last check could not be made, so the state is the one from before. */
+  isMeasured: z.boolean(),
+  nextCheckAt: z.date().nullable(),
+  lastCheckAt: z.date().nullable(),
+  lastMs: z.number().int().nullable(),
+  lastReason: CheckReasonEnum.nullable(),
+  lastDetail: z.string().nullable(),
+});
+export type SafeWatch = z.infer<typeof SafeWatchSchema>;
+
+type AsText<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] extends Date | null ? string | null : T[K] };
+export type WatchRow = AsText<SafeWatch>;
+type WithSite = WatchRow & { site: { siteId: string; name: string; tags: string[] } };
+export type WatchDetails = WithSite & { sample: Sample | null };
+/** One line of the list, with the last checks, the oldest first. */
+export type WatchListRow = WithSite & { recent: { result: CheckResult; ms: number | null }[] };

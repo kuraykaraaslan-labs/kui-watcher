@@ -1,0 +1,50 @@
+import { z } from 'zod';
+
+export const FETCH_SECONDS = 20;
+export const MAX_REDIRECTS = 5;
+/** After unpacking. What comes later is not looked at. */
+export const MAX_BODY_BYTES = 5 * 1024 * 1024;
+
+export const FetchMethodEnum = z.enum(['GET', 'HEAD', 'POST']);
+export type FetchMethod = z.infer<typeof FetchMethodEnum>;
+
+/** The parts of a check, in their order. */
+export const FetchStepEnum = z.enum(['NAME', 'CONNECT', 'TLS', 'FIRST_BYTE', 'BODY']);
+export type FetchStep = z.infer<typeof FetchStepEnum>;
+
+export const FetchFailureEnum = z.enum([
+  'ADDRESS_REFUSED', 'NAME_NOT_FOUND', 'NAME_FAILED', 'CONNECTION_REFUSED', 'UNREACHABLE', 'CONNECTION_LOST', 'TIMEOUT', 'CERTIFICATE',
+  'TOO_MANY_REDIRECTS', 'BAD_REDIRECT', 'BAD_ANSWER',
+]);
+export type FetchFailure = z.infer<typeof FetchFailureEnum>;
+
+/** What the worker asks for. */
+export const FetchOrderSchema = z.object({
+  url: z.string().max(4_000),
+  method: FetchMethodEnum.default('GET'),
+  /** Sent to this host only, never to another one after a redirect. */
+  headers: z.record(z.string(), z.string()).default({}),
+  followRedirects: z.boolean().default(true),
+  /** Looked for in the answer here, so that whole pages need not leave this process. */
+  find: z.array(z.string().max(1_000)).max(10).default([]),
+  keepBytes: z.number().int().min(0).max(MAX_BODY_BYTES).default(2_048),
+});
+export type FetchOrder = z.input<typeof FetchOrderSchema>;
+
+const ms = z.number().int().nonnegative();
+export const FetchAnswerSchema = z.object({
+  /** After redirects. */
+  url: z.string(),
+  redirects: z.number().int(),
+  status: z.number().int().nullable(),
+  headers: z.record(z.string(), z.string()),
+  /** The beginning of the answer, as text. It comes from strangers: show it as text only. */
+  text: z.string(),
+  size: ms,
+  isCut: z.boolean(),
+  found: z.array(z.boolean()),
+  /** Milliseconds, over all redirects together. Null: this step was not reached, or not needed. */
+  steps: z.object({ name: ms.nullable(), connect: ms.nullable(), tls: ms.nullable(), firstByte: ms.nullable(), total: ms }),
+  failure: z.object({ reason: FetchFailureEnum, step: FetchStepEnum, detail: z.string() }).nullable(),
+});
+export type FetchAnswer = z.infer<typeof FetchAnswerSchema>;

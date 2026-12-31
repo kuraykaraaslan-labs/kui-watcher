@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import CommonMessages from '@/modules/common/common.messages';
 
 const WINDOW_MS = 60_000;
-const LIMITS = { auth: 20, api: 900 } as const;
+const LIMITS = { auth: 20, api: 900, trial: 30 } as const;
 const MAX_ADDRESSES = 50_000;
 
 type Counter = { hits: number; endsAt: number };

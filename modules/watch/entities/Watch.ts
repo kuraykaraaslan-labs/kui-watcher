@@ -1,0 +1,105 @@
+import { Check as Constraint, Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import { Site } from '@/modules/site/entities/Site';
+import type { CheckReason, HttpSettings, Sample, WatchKind, WatchState } from '../watch.types';
+
+/** One question about a site: what is wanted, when, and how it stands. */
+@Entity({ name: 'watch' })
+@Constraint('CHK_watch_rhythm', `("intervalSeconds" IS NULL) <> ("schedule" IS NULL)`)
+export class Watch {
+  @PrimaryGeneratedColumn('uuid')
+  watchId: string;
+
+  @Index()
+  @Column({ type: 'uuid' })
+  siteId: string;
+
+  @ManyToOne(() => Site, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'siteId' })
+  site: Site;
+
+  @Column({ type: 'varchar' })
+  name: string;
+
+  @Column({ type: 'varchar', default: 'HTTP' })
+  watchKind: WatchKind;
+
+  @Column({ type: 'varchar' })
+  url: string;
+
+  /** The host of the address: only one connection at a time goes to it. */
+  @Column({ type: 'varchar' })
+  host: string;
+
+  @Column({ type: 'jsonb' })
+  settings: HttpSettings;
+
+  /** Names of the headers, to show; the values are encrypted in `headers`. */
+  @Column({ type: 'varchar', array: true, default: () => `'{}'` })
+  headerNames: string[];
+
+  @Column({ type: 'varchar', nullable: true })
+  headers: string | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  sample: Sample | null;
+
+  @Column({ type: 'int', nullable: true })
+  intervalSeconds: number | null;
+
+  /** Cron with five fields, on the clock of `timeZone`. */
+  @Column({ type: 'varchar', nullable: true })
+  schedule: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  timeZone: string | null;
+
+  @Column({ type: 'boolean', default: false })
+  isPaused: boolean;
+
+  /** The next regular time. */
+  @Column({ type: 'timestamptz' })
+  plannedAt: Date;
+
+  /** When it is really due: the regular time, or sooner to look at a failure again. Null while it is paused. */
+  @Index()
+  @Column({ type: 'timestamptz', nullable: true })
+  nextCheckAt: Date | null;
+
+  /** Of the check that runs now. Whoever comes back with another one is too late, and the result is thrown away. */
+  @Column({ type: 'uuid', nullable: true })
+  leaseId: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  leaseUntil: Date | null;
+
+  @Column({ type: 'varchar', default: 'NEW' })
+  watchState: WatchState;
+
+  /** For DOWN the time of the first failure. */
+  @Column({ type: 'timestamptz', default: () => 'now()' })
+  stateSince: Date;
+
+  @Column({ type: 'int', default: 0 })
+  streak: number;
+
+  @Column({ type: 'boolean', default: true })
+  isMeasured: boolean;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  lastCheckAt: Date | null;
+
+  @Column({ type: 'int', nullable: true })
+  lastMs: number | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  lastReason: CheckReason | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  lastDetail: string | null;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updatedAt: Date;
+}

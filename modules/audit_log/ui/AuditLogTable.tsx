@@ -14,6 +14,14 @@ const LABELS: Record<AuditAction, { text: string; variant: 'neutral' | 'success'
   SSO_ROLE_ACCEPTED: { text: 'Role accepted', variant: 'warning' },
   SSO_ROLE_REFUSED: { text: 'Role refused', variant: 'warning' },
   SSO_ROLE_REMOVED: { text: 'Role removed', variant: 'neutral' },
+  SITE_ADDED: { text: 'Site added', variant: 'neutral' },
+  SITE_CHANGED: { text: 'Site changed', variant: 'neutral' },
+  SITE_REMOVED: { text: 'Site removed', variant: 'warning' },
+  WATCH_ADDED: { text: 'Watch added', variant: 'neutral' },
+  WATCH_CHANGED: { text: 'Watch changed', variant: 'neutral' },
+  WATCH_PAUSED: { text: 'Watch paused', variant: 'warning' },
+  WATCH_RESUMED: { text: 'Watch goes on', variant: 'neutral' },
+  WATCH_REMOVED: { text: 'Watch removed', variant: 'warning' },
 };
 
 const COLUMNS: TableColumn<AuditLogRow>[] = [

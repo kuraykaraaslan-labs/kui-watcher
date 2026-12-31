@@ -1,0 +1,33 @@
+import type { CheckReason } from './watch.types';
+
+export const WATCHER_AWAY_DETAIL = 'The watcher was not running, or was far behind. Missed checks are not made up for.';
+
+const WatchMessages = {
+  NOT_FOUND: 'This watch no longer exists.',
+  IS_PAUSED: 'This watch is paused. Let it go on first.',
+  FETCHER_AWAY: 'The fetcher does not answer, so nothing can be tried.',
+  VALUE_MISSING: 'A header without a value was not stored before. Enter its value.',
+  OTHER_HOST: 'The address leads to another server now. Enter the values of the headers again, so that they are not sent there by mistake.',
+} as const;
+
+/** For the panel and for messages. */
+export const REASONS: Record<CheckReason, string> = {
+  ADDRESS_REFUSED: 'Address refused',
+  NAME_NOT_FOUND: 'Name not found',
+  NAME_FAILED: 'Name server failed',
+  CONNECTION_REFUSED: 'Connection refused',
+  UNREACHABLE: 'Server not reachable',
+  CONNECTION_LOST: 'Connection lost',
+  TIMEOUT: 'No answer in time',
+  CERTIFICATE: 'Certificate not valid',
+  TOO_MANY_REDIRECTS: 'Too many redirects',
+  BAD_REDIRECT: 'Redirect not usable',
+  BAD_ANSWER: 'Answer not readable',
+  STATUS: 'Wrong status',
+  TEXT_MISSING: 'Text missing',
+  TEXT_PRESENT: 'Unwanted text',
+  WATCHER_AWAY: 'Watcher was away',
+  FETCHER_AWAY: 'Fetcher was away',
+};
+
+export default WatchMessages;

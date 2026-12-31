@@ -1,6 +1,6 @@
 'use client';
 
-import { faGaugeHigh, faGear } from '@fortawesome/free-solid-svg-icons';
+import { faGaugeHigh, faGear, faGlobe } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { AppShell, AppSidebar, AppTopBar, type AppSidebarNavItem } from '@kuraykaraaslan/kui-react/app';
 import Link from 'next/link';
@@ -13,6 +13,7 @@ import { UserMenu } from './UserMenu';
 /** A screen is added here in the phase that builds it, never before. */
 const NAV_ITEMS: AppSidebarNavItem[] = [
   { id: '/', label: 'Overview', href: '/', icon: <FontAwesomeIcon icon={faGaugeHigh} className="h-4 w-4" /> },
+  { id: '/sites', label: 'Sites', href: '/sites', icon: <FontAwesomeIcon icon={faGlobe} className="h-4 w-4" /> },
   { id: '/settings', label: 'Settings', href: '/settings', icon: <FontAwesomeIcon icon={faGear} className="h-4 w-4" /> },
 ];
 
@@ -20,7 +21,9 @@ const NAV_ITEMS: AppSidebarNavItem[] = [
 export function DashboardShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
-  const active = NAV_ITEMS.find(({ id }) => (id === '/' ? pathname === '/' : pathname === id || pathname.startsWith(`${id}/`)));
+  // The page of a watch belongs to the list of sites.
+  const place = pathname.startsWith('/watches/') ? '/sites' : pathname;
+  const active = NAV_ITEMS.find(({ id }) => (id === '/' ? place === '/' : place === id || place.startsWith(`${id}/`)));
 
   return (
     <AppShell

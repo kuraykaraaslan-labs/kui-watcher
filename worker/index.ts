@@ -3,8 +3,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { logger } from '@/libs/logger';
 import { systemDataSource } from '@/libs/typeorm';
 import { isFetcherAlive } from '@/modules/fetcher/fetcher.client';
+import CheckService from '@/modules/check/check.service';
 import ProcessService, { BEAT_EVERY_MS } from '@/modules/process/process.service';
+import { WatchKeeper } from '@/modules/watch/watch.keeper';
 import { becomeTheOnlyWorker } from './single';
+
+const CHECK_EVERY_MS = 500;
+const DAYS_EVERY_MS = 3_600_000;
 
 /** One round after another, never two at once. */
 async function repeat(name: string, everyMs: number, round: () => Promise<void>, shutdown: AbortSignal): Promise<void> {
@@ -26,13 +31,21 @@ async function main(): Promise<void> {
     process.exit(1);
   });
   const shutdown = new AbortController();
-  const watching = repeat('The heartbeat', BEAT_EVERY_MS, beat, shutdown.signal);
+  const keeper = new WatchKeeper(shutdown.signal);
+  // Before the first check, which needs the partition of today.
+  await CheckService.keepDays();
+  const working = Promise.all([
+    repeat('The heartbeat', BEAT_EVERY_MS, beat, shutdown.signal),
+    repeat('The checks', CHECK_EVERY_MS, () => keeper.round(), shutdown.signal),
+    repeat('The days of the history', DAYS_EVERY_MS, () => CheckService.keepDays(), shutdown.signal),
+  ]);
   logger.info('Worker started');
 
   const stop = async (): Promise<void> => {
     if (shutdown.signal.aborted) return;
     shutdown.abort();
-    await watching;
+    await working;
+    await keeper.settled();
     await ProcessService.leave('worker');
     await release();
     await (await systemDataSource()).destroy();

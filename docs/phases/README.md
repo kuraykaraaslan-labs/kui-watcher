@@ -7,7 +7,7 @@ only when every line under "Done when" has been checked for real.
 |---|---|---|---|---|
 | 0 | [Proof](00-proof.md) | The risky assumptions are measured | - | Planned |
 | 1 | [Foundation](01-foundation.md) | You can sign in to an empty panel | - | Built, 31 December 2026 |
-| 2 | [Schedule and uptime](02-schedule-and-uptime.md) | Sites are checked, each at its own interval | 1 | Planned |
+| 2 | [Schedule and uptime](02-schedule-and-uptime.md) | Sites are checked, each at its own interval | 1 | Built, 31 December 2026; the run of a full day is not over |
 | 3 | [Incidents and alerts](03-incidents-and-alerts.md) | One message when it fails, one when it is back | 2 | Planned |
 | 4 | [Installation](04-installation.md) | It runs outside, and somebody watches the watcher | 3 | Planned |
 | 5 | [Changes in pages](05-changes-in-pages.md) | You see what changed on a page of others | 0, 2, 3 | Planned |

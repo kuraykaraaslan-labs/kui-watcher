@@ -35,6 +35,7 @@
     "@kuraykaraaslan/kui-react": "file:vendor/kuraykaraaslan-kui-react-1.0.1.tgz",
     "axios": "^1.21.1",
     "clsx": "^2.1.1",
+    "cron-parser": "4.9.0",
     "dotenv": "^17.4.2",
     "jsonwebtoken": "^9.0.3",
     "next": "16.5.3",

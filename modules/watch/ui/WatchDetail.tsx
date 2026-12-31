@@ -1,0 +1,128 @@
+'use client';
+
+import { AlertBanner, Badge, Button, Card, ConfirmDialog, DataTable, DescriptionList, LineChart, PageHeader, type TableColumn } from '@kuraykaraaslan/kui-react/ui';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { axiosInstance, errorMessage } from '@/libs/axios';
+import { useApi } from '@/libs/axios/use-api';
+import type { CheckRow } from '@/modules/check/check.types';
+import { LoadState } from '@/modules/common/ui/LoadState';
+import { Time } from '@/modules/common/ui/Time';
+import { SiteDialog } from '@/modules/site/ui/SiteDialog';
+import { REASONS } from '../watch.messages';
+import { rhythmText } from '../watch.rhythm';
+import type { CheckResult, WatchDetails } from '../watch.types';
+import { Steps } from './Steps';
+import { WatchStateBadge } from './WatchStateBadge';
+
+const REFRESH_MS = 5_000;
+/** For the chart; the table loads its own pages. */
+const CHART_CHECKS = 100;
+const RESULTS: Record<CheckResult, { text: string; variant: 'success' | 'warning' | 'error' | 'neutral' }> = {
+  OK: { text: 'Good', variant: 'success' }, SLOW: { text: 'Slow', variant: 'warning' }, FAILED: { text: 'Failed', variant: 'error' }, NOT_MEASURED: { text: 'Not measured', variant: 'neutral' },
+};
+
+const COLUMNS: TableColumn<CheckRow>[] = [
+  { key: 'startedAt', header: 'Time', render: (row) => <Time value={row.startedAt} /> },
+  { key: 'checkResult', header: 'Result', render: ({ checkResult }) => <Badge variant={RESULTS[checkResult].variant}>{RESULTS[checkResult].text}</Badge> },
+  { key: 'statusCode', header: 'Status', render: ({ statusCode }) => statusCode ?? '–' },
+  { key: 'totalMs', header: 'Duration', align: 'right', render: ({ totalMs }) => <span className="whitespace-nowrap tabular-nums">{totalMs === null ? '–' : `${totalMs} ms`}</span> },
+  { key: 'reason', header: 'Reason', render: ({ reason }) => (reason ? REASONS[reason] : '') },
+];
+
+/** More about one check. What the other side said is text of strangers and stays text. */
+function CheckDetails({ check }: { check: CheckRow }) {
+  return (
+    <div className="space-y-3 p-2">
+      {check.detail && <p className="text-sm break-words text-text-primary">{check.detail}</p>}
+      {check.reason === 'WATCHER_AWAY' && <p className="text-sm text-text-secondary">Nothing was measured from <Time value={check.plannedAt} /> to <Time value={check.startedAt} />.</p>}
+      <Steps {...check} />
+      {check.evidence && (
+        <pre tabIndex={0} aria-label="What the other side said" className="max-h-64 overflow-auto rounded-lg border border-border bg-surface-sunken p-3 text-xs break-all whitespace-pre-wrap text-text-secondary">
+          {`${check.evidence.url}\n${Object.entries(check.evidence.headers).map(([name, value]) => `${name}: ${value}`).join('\n')}\n\n${check.evidence.text}`}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+export function WatchDetail({ watchId }: { watchId: string }) {
+  const router = useRouter();
+  const path = `/watches/${encodeURIComponent(watchId)}`;
+  const { data: watch, error, reload } = useApi<WatchDetails>(path, REFRESH_MS);
+  const { data: checks } = useApi<{ items: CheckRow[] }>(`${path}/checks?limit=${CHART_CHECKS}`, REFRESH_MS);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<'SITE' | 'DELETE' | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!watch) return <LoadState error={error} />;
+  const { site, isPaused } = watch;
+
+  async function act(work: () => Promise<unknown>, then: () => void = reload): Promise<void> {
+    setFailure(null);
+    setBusy(true);
+    try {
+      await work();
+      then();
+    } catch (problem) {
+      setFailure(errorMessage(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const points = [...(checks?.items ?? [])].reverse().map(({ startedAt, totalMs, checkResult }) => ({ x: startedAt, y: checkResult === 'FAILED' ? null : totalMs }));
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title={site.name} subtitle={watch.name} badge={<WatchStateBadge watch={watch} />} />
+      {/* Not the actions of the header: five of them do not fit beside the title on a phone. */}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy || isPaused} onClick={() => void act(() => axiosInstance.post(`${path}/check`))}>Check now</Button>
+        <Button variant="outline" disabled={busy} onClick={() => void act(() => axiosInstance.patch(path, { isPaused: !isPaused }))}>{isPaused ? 'Go on' : 'Pause'}</Button>
+        <Button as={Link} href={`/watches/${watchId}/edit`} variant="outline">Change</Button>
+        <Button variant="outline" onClick={() => setDialog('SITE')}>Name and tags</Button>
+        <Button variant="outline" onClick={() => setDialog('DELETE')}>Delete</Button>
+      </div>
+      {error && <AlertBanner variant="warning" message={error} />}
+      {failure && <AlertBanner variant="error" message={failure} />}
+      {watch.lastReason && !isPaused && <AlertBanner variant={watch.watchState === 'DOWN' ? 'error' : 'warning'} title={REASONS[watch.lastReason]} message={watch.lastDetail ?? ''} />}
+      <Card title="At a glance">
+        <DescriptionList columns={2} layout="stacked" items={[
+          { label: 'Address', value: <a href={watch.url} target="_blank" rel="noreferrer noopener" className="break-all underline">{watch.url}</a>, copyValue: watch.url, wide: true },
+          { label: 'Like this since', value: <Time value={watch.stateSince} /> },
+          { label: 'Rhythm', value: rhythmText(watch) },
+          { label: 'Last check', value: watch.lastCheckAt && <Time value={watch.lastCheckAt} /> },
+          { label: 'Next check', value: watch.nextCheckAt && <Time value={watch.nextCheckAt} /> },
+          { label: 'Tags', value: site.tags.length > 0 ? <span className="flex flex-wrap gap-1">{site.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</span> : null, hidden: site.tags.length === 0 },
+        ]} />
+      </Card>
+      {points.filter(({ y }) => y !== null).length > 1 && (
+        <Card title="Response time">
+          <LineChart series={[{ id: 'ms', name: 'All steps', data: points }]} xAxis="time" smooth={false} showLegend={false} yMin={0} yFormat={(value) => `${Math.round(value)} ms`} height={200} ariaLabel="Response time of the last checks" />
+        </Card>
+      )}
+      <Card title="Checks" subtitle="Kept for 14 days">
+        <DataTable<CheckRow>
+          mode="server" columns={COLUMNS} searchable={false} pageSize={25} caption="Checks" emptyMessage="Not checked yet" rowId={(row) => row.checkId} reloadKey={watch.lastCheckAt}
+          fetchPage={async ({ page, pageSize }) => { const { data } = await axiosInstance.get<{ items: CheckRow[]; total: number }>(`${path}/checks`, { params: { page, limit: pageSize } }); return { rows: data.items, total: data.total }; }}
+          renderExpanded={(row) => <CheckDetails check={row} />}
+        />
+      </Card>
+      {watch.sample && (
+        <Card title="Sample" subtitle="A good answer, kept to compare with">
+          <p className="mb-3 text-sm break-all text-text-secondary"><Time value={watch.sample.takenAt} />, status {watch.sample.status}, {watch.sample.totalMs} ms, {watch.sample.url}</p>
+          <pre tabIndex={0} aria-label="Kept sample" className="max-h-64 overflow-auto rounded-lg border border-border bg-surface-sunken p-3 text-xs break-all whitespace-pre-wrap text-text-secondary">
+            {`${Object.entries(watch.sample.headers).map(([name, value]) => `${name}: ${value}`).join('\n')}\n\n${watch.sample.text}`}
+          </pre>
+        </Card>
+      )}
+      {dialog === 'SITE' && <SiteDialog site={site} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); reload(); }} onDeleted={() => router.push('/sites')} />}
+      <ConfirmDialog
+        open={dialog === 'DELETE'} title="Delete watch" tone="danger" confirmLabel="Delete" busy={busy}
+        message={`"${watch.name}" of ${site.name} is deleted with its history. The site stays.`}
+        onCancel={() => setDialog(null)} onConfirm={() => void act(() => axiosInstance.delete(path), () => router.push('/sites'))}
+      />
+    </div>
+  );
+}

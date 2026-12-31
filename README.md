@@ -8,7 +8,7 @@ Knows how your sites and servers are, from outside, and tells you:
 
 Every watch has its own interval, from every 30 seconds to once a month.
 
-**Status: the foundation is built (phase 1); it does not check anything yet.** The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the way there in
+**Status: it checks whether sites are up, and shows it in the panel (phase 2); it does not send messages yet.** The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the way there in
 [docs/phases](docs/phases/README.md).
 
 ## Development
