@@ -136,9 +136,9 @@ fi
 # --- Commands and units
 for name in run back backup restore firewall browser; do put "$SOURCE/server/$name.sh" "/usr/local/sbin/kui-watcher-$name" 755 root:root "$name"; done
 for name in kui-watcher.slice kui-watcher-{firewall,fetcher,worker,web,browser,backup}.service kui-watcher-backup.timer; do put "$SOURCE/server/etc/$name" "/etc/systemd/system/$name" 644 root:root units all; done
-# "nftables.service" empties all rules when it starts, also when it is started for the first time after ours.
+# "nftables.service" empties all rules when it starts or reads them again, also when it is started for the first time after ours.
 folder /etc/systemd/system/nftables.service.d 755 root:root
-put - /etc/systemd/system/nftables.service.d/kui-watcher.conf 644 root:root units < <(printf '[Service]\nExecStartPost=-/usr/local/sbin/kui-watcher-firewall up\n')
+put - /etc/systemd/system/nftables.service.d/kui-watcher.conf 644 root:root units < <(printf '[Service]\nExecStartPost=-%s up\nExecReload=-%s up\n' /usr/local/sbin/kui-watcher-firewall{,})
 if changed units; then systemctl daemon-reload; fi
 
 # --- The version. It is built inside the limits of the slice, so that a small machine goes on with its other work.
