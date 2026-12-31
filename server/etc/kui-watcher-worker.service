@@ -1,7 +1,7 @@
 [Unit]
 Description=The worker of kui-watcher: schedule, decisions, messages
 After=network-online.target postgresql.service kui-watcher-fetcher.service
-Wants=network-online.target postgresql.service kui-watcher-fetcher.service
+Wants=network-online.target kui-watcher-fetcher.service
 
 [Service]
 User=kui-watcher

@@ -4,6 +4,8 @@ It needs a Debian 12 or newer, or an Ubuntu 22.04 or newer (x86_64), with 4 GB o
 and best at another provider. Other things may run there: it brings its own Node, keeps to its own folders, users and database, and
 all of it together may use 1.5 GB of memory and only the CPU that the others leave.
 
+A PostgreSQL that is there is used; one that is switched off stays off, and kui-watcher gets a cluster of its own beside it.
+
 It does not touch the web server, the DNS records, or firewall rules that are not its own.
 
 ## Install

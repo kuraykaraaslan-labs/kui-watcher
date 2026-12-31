@@ -1,7 +1,7 @@
 [Unit]
 Description=The panel of kui-watcher
 After=network-online.target postgresql.service
-Wants=network-online.target postgresql.service
+Wants=network-online.target
 
 [Service]
 User=kui-watcher

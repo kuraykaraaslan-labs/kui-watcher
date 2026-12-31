@@ -96,7 +96,15 @@ if [ -n "$SETTINGS" ]; then
 fi
 setting NODE_ENV production
 setting PORT 3500
-setting DATABASE_URL "postgresql://kui_watcher:$(secret)@127.0.0.1:5432/kui_watcher"
+# A PostgreSQL that is there but switched off was switched off by somebody. It stays so, and this one gets a cluster of its own beside it.
+DB_PORT=5432
+if ! grep -q '^DATABASE_URL=' "$ENV" && ! systemctl is-enabled -q postgresql && [ -n "$(pg_lsclusters -h)" ] && ! pg_lsclusters -h | awk '{print $4}' | grep -q '^online'; then
+  if ! pg_lsclusters -h | awk '{print $2}' | grep -qx kui_watcher; then
+    pg_createcluster -o shared_buffers=64MB -o max_connections=60 "$(pg_lsclusters -h | awk '{print $1}' | sort -V | tail -1)" kui_watcher >/dev/null; say 'a PostgreSQL cluster of its own'
+  fi
+  DB_PORT=$(pg_lsclusters -h | awk '$2 == "kui_watcher" {print $3; exit}')
+fi
+setting DATABASE_URL "postgresql://kui_watcher:$(secret)@127.0.0.1:$DB_PORT/kui_watcher"
 setting ACCESS_TOKEN_SECRET "$(secret)"
 setting SETTINGS_ENCRYPTION_KEY "$(secret)"
 setting FETCHER_SOCKET /run/kui-watcher/fetcher.sock
@@ -109,7 +117,11 @@ DATABASE=$(value DATABASE_URL)
 if [[ $DATABASE =~ ^postgres(ql)?://kui_watcher:([0-9a-f]{64})@127\.0\.0\.1:([0-9]+)/kui_watcher$ ]]; then
   PASSWORD=${BASH_REMATCH[2]} DB_PORT=${BASH_REMATCH[3]}
   sql() { (cd / && runuser -u postgres -- psql -qAtX -p "$DB_PORT" -v ON_ERROR_STOP=1 "$@"); }
-  systemctl start postgresql
+  # Only the cluster that is meant; "postgresql" would start all of them.
+  DB_UNIT=$(pg_lsclusters -h | awk -v port="$DB_PORT" '$3 == port {print "postgresql@" $1 "-" $2 ".service"; exit}'); DB_UNIT=${DB_UNIT:-postgresql.service}
+  systemctl start "$DB_UNIT"
+  systemctl is-enabled -q postgresql || systemctl enable -q "$DB_UNIT"
+  for name in worker web backup; do folder "/etc/systemd/system/kui-watcher-$name.service.d" 755 root:root; put - "/etc/systemd/system/kui-watcher-$name.service.d/database.conf" 644 root:root units < <(printf '[Unit]\nAfter=%s\nWants=%s\n' "$DB_UNIT" "$DB_UNIT"); done
   for ((i = 0; ; i++)); do sql -c 'SELECT 1' >/dev/null 2>&1 && break; [ "$i" -lt 30 ] || fail "PostgreSQL does not answer on port $DB_PORT"; sleep 1; done
   [ -n "$(sql -c "SELECT 1 FROM pg_roles WHERE rolname = 'kui_watcher'")" ] || { sql -c 'CREATE ROLE kui_watcher LOGIN NOSUPERUSER'; say 'role kui_watcher'; }
   # On standard input, never as an argument, because everybody on the machine can read those.
