@@ -12,7 +12,9 @@ import { Time } from '@/modules/common/ui/Time';
 import { FACT_NAMES } from '@/modules/fact/fact.types';
 import { BeatCard } from '@/modules/fact/ui/BeatCard';
 import { Uptime } from '@/modules/history/ui/Uptime';
+import { STATES } from '@/modules/host/host.topics';
 import { HostCharts } from '@/modules/host/ui/HostCharts';
+import { StateCards } from '@/modules/host/ui/StateCards';
 import { SiteDialog } from '@/modules/site/ui/SiteDialog';
 import { PlacesTable } from '@/modules/place/ui/PlacesTable';
 import { RecentChanges } from '@/modules/page/ui/RecentChanges';
@@ -29,7 +31,7 @@ const REFRESH_MS = 5_000;
 const CHART_CHECKS = 100;
 const KIND_NAMES: Record<WatchKind, string> = { HTTP: 'Site', PAGE: 'Page', ...SOURCE_NAMES, ...FACT_NAMES, HOST: 'Server' };
 /** They are well or not, and have nothing to count. */
-const WITHOUT_VALUES = ['REPORTS', 'UNITS', 'HARDWARE'];
+const WITHOUT_VALUES = ['REPORTS', 'UNITS', 'HARDWARE', ...Object.keys(STATES)];
 const RESULTS: Record<CheckResult, { text: string; variant: 'success' | 'warning' | 'error' | 'neutral' }> = {
   OK: { text: 'Good', variant: 'success' }, SLOW: { text: 'Slow', variant: 'warning' }, FAILED: { text: 'Failed', variant: 'error' }, NOT_MEASURED: { text: 'Not measured', variant: 'neutral' },
 };
@@ -112,6 +114,7 @@ export function WatchDetail({ watchId }: { watchId: string }) {
         ]} />
       </Card>
       {watch.health && !WITHOUT_VALUES.includes(watch.health.topic) && <HostCharts hostId={watch.health.hostId} topics={[watch.health.topic]} title="Values" />}
+      {watch.health && Object.hasOwn(STATES, watch.health.topic) && <StateCards hostId={watch.health.hostId} topic={watch.health.topic} />}
       {watch.watchKind === 'VALUE' && <ValueChart watchId={watchId} lastCheckAt={watch.lastCheckAt} />}
       {watch.watchKind === 'HEARTBEAT' && <BeatCard watchId={watchId} />}
       {(isPublished(watch.watchKind) || (watch.watchKind === 'DNS' && watch.fact?.expected.length === 0)) && <RecentChanges watchId={watchId} reloadKey={watch.lastCheckAt} />}

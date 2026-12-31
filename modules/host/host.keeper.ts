@@ -7,6 +7,8 @@ import type { Watch } from '@/modules/watch/entities/Watch';
 import { Host } from './entities/Host';
 import { judgeHost, type Past } from './host.decide';
 import HostMessages from './host.messages';
+import { digestState } from './host.state.keeper';
+import { topicOf } from './host.topics';
 import { SILENT_SECONDS } from './host.types';
 
 const SILENT_MS = SILENT_SECONDS * 1000;
@@ -33,6 +35,7 @@ export async function digestHost(watch: Watch, now: Date, plannedAt: Date, lateM
     const [counts]: { all: number; silent: number }[] = await manager.query(`SELECT count(*)::int AS "all", count(*) FILTER (WHERE "seenAt" < $1)::int AS "silent" FROM "host" WHERE "seenAt" IS NOT NULL`, [new Date(now.getTime() - SILENT_MS)]);
     return { ...base, verdict: { result: 'FAILED', reason: 'SILENT', detail: counts!.all > 1 && counts!.silent === counts!.all ? HostMessages.ALL_SILENT : HostMessages.SILENT }, since: seenAt, nextAt };
   }
+  if (topicOf(topic)?.kind === 'STATE') return digestState(manager, watch, host, isSilent, now, nextAt);
   if (isSilent || !latest) return { ...base, verdict: null, unknown: { reason: 'NO_REPORT', detail: seenAt ? HostMessages.NOTHING_NEW : HostMessages.NEVER }, nextAt };
   const { verdict, unknown, isSure } = await judgeHost(topic, latest, limits, pastOf(manager, host.hostId, new Date(latest.at)), ['SLOW', 'SUSPECT', 'DOWN'].includes(watch.watchState), now);
   return { ...base, verdict, unknown, isSure, nextAt };
@@ -54,6 +57,10 @@ function pastOf(manager: EntityManager, hostId: string, end: Date): Past {
          FROM (SELECT "at", extract(epoch FROM "at" - $3::timestamptz)::float8 AS t, ("values"->>$2)::float8 AS v FROM "host_report" WHERE "hostId" = $1 AND "at" >= $5 AND "at" <= $3 AND "values" ? $2) AS known`, [hostId, key, end, from(600), from(86_400)]);
       const { quick, quickN, steady, fit, first } = row!;
       return { quick: quickN >= 4 ? quick : null, steady: first && first <= from(43_200) && (fit ?? 0) > 0.8 ? steady : null };
+    },
+    usual: async (key) => {
+      const [row]: { usual: number | null; n: number }[] = await manager.query(`SELECT avg(("values"->$2->>1)::float8) AS usual, count(*)::int AS n FROM "host_summary" WHERE "hostId" = $1 AND "unit" = 'HOUR' AND "startsAt" >= $3 AND "values" ? $2`, [hostId, key, from(7 * 86_400)]);
+      return row!.n >= 24 ? row!.usual : null;
     },
     restarts: async () => {
       const [row]: { values: Record<string, number> }[] = await manager.query('SELECT "values" FROM "host_report" WHERE "hostId" = $1 AND "at" >= $2 AND "at" < $3 ORDER BY "at" LIMIT 1', [hostId, from(600), end]);

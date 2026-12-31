@@ -6,6 +6,7 @@ import { AppError } from '@/libs/app-error';
 import { hashToken, randomToken } from '@/libs/crypto';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { isUniqueViolation } from '@/libs/typeorm/errors';
+import { isPublicAddress } from '@/modules/fetcher/fetcher.guard';
 import AuditLogService from '@/modules/audit_log/audit_log.service';
 import type { AuditAction } from '@/modules/audit_log/audit_log.types';
 import IncidentService from '@/modules/incident/incident.service';
@@ -16,10 +17,14 @@ import WatchMessages from '@/modules/watch/watch.messages';
 import WatchService from '@/modules/watch/watch.service';
 import { Host } from './entities/Host';
 import { HostReport } from './entities/HostReport';
+import { HostState } from './entities/HostState';
 import { HostSummary } from './entities/HostSummary';
 import HostMessages from './host.messages';
-import { itemKey, rulesFor, serviceTopic, titleOfTopic, topicOf, topicsIn, unitTopic } from './host.topics';
-import { MB, SILENT_SECONDS, type Course, type HostCourses, type HostDetails, type HostInput, type HostReportInput, type HostRow, type HostTopic, type HostWatchInput, type ReportsInput, type Window } from './host.types';
+import { hashOf } from './host.outside';
+import { keepState } from './host.state.keeper';
+import HostStateService from './host.state.service';
+import { itemKey, rulesFor, serviceTopic, STATES, titleOfTopic, topicOf, topicsIn, unitTopic } from './host.topics';
+import { MB, SILENT_SECONDS, type Course, type HostCourses, type HostDetails, type HostInput, type HostReportInput, type HostRow, type HostTopic, type HostWatchInput, type Lines, type ReportsInput, type Window } from './host.types';
 
 const DAY_MS = 86_400_000;
 const KEEP_REPORTS_DAYS = 14;
@@ -34,6 +39,9 @@ const SETTLE_MS = 5_000;
 /** Values of the server itself; those of services have a space in their name and are kept only if the service is watched. */
 const OWN_VALUE = /^([A-Za-z]+$|disk:|inode:|again:)/;
 const WINDOWS: Record<Window, { step: string; days: number }> = { day: { step: '5 minutes', days: 1 }, week: { step: '1 hour', days: 7 }, year: { step: '1 day', days: 365 } };
+
+/** What an item says besides its values. */
+const INFO: Record<string, string> = { databases: 'Largest databases', connected: 'Connected', addresses: 'May use', ports: 'Tried ports, in the last ten minutes', countries: 'From', type: 'Kind' };
 
 const fullestOf = (values: Record<string, number>): number => Math.max(...Object.entries(values).flatMap(([key, value]) => (key.startsWith('disk:') ? [value] : [])), -1);
 
@@ -56,10 +64,11 @@ export default class HostService {
     const { host, manager } = await this.find(hostId);
     const watches = await manager.find(Watch, { where: { hostId }, order: { createdAt: 'ASC', name: 'ASC' } });
     const { latest, about, agent } = host;
+    const states = await manager.findBy(HostState, { hostId });
     const watched = new Set(watches.map(({ health }) => health!.topic));
     const items = latest?.items ?? [];
     const offers = !latest ? [] : [
-      ...topicsIn(latest).map((topic) => ({ topic, title: titleOfTopic(topic), problem: null, needsLogin: false })),
+      ...[...topicsIn(latest), ...states.flatMap(({ topic }) => (STATES[topic]?.isTried ? [] : [topic]))].map((topic) => ({ topic, title: titleOfTopic(topic), problem: null, needsLogin: false })),
       ...items.filter((item) => topicOf(serviceTopic(item)) !== null).map((item) => ({ topic: serviceTopic(item), title: titleOfTopic(serviceTopic(item)), problem: item.problem, needsLogin: item.info.needs === 'login' })),
     ].filter(({ topic }) => !watched.has(topic));
     const needing = new Set(items.filter(({ info }) => info.needs === 'login').map(({ kind }) => kind));
@@ -71,8 +80,38 @@ export default class HostService {
     ];
     return {
       ...this.rowOf(host, watches), about, agent, hasRoot: latest?.hasRoot ?? false, unread: latest?.unread ?? [], busiest: latest?.busiest ?? { memory: [], cpu: [] }, offers, hints,
+      outside: { offered: [...new Set([host.address ?? '', ...(about?.addresses ?? [])])].filter(isPublicAddress), chosen: watches.find(({ health }) => health!.topic === 'OUTSIDE')?.health?.addresses ?? [] },
       units: Object.keys(latest?.units ?? {}).filter((name) => !watched.has(unitTopic(name))).sort(),
     };
+  }
+
+  /** Tries the ports of these addresses from now on. */
+  static async lookFromOutside(hostId: string, addresses: string[], userId: string, now = new Date()): Promise<void> {
+    await (await systemDataSource()).transaction(async (manager) => {
+      const host = await manager.findOne(Host, { where: { hostId }, lock: { mode: 'pessimistic_write' } });
+      if (!host) throw new AppError(HostMessages.NOT_FOUND, 404);
+      HostStateService.refuseForeign(host, addresses);
+      const known = (await manager.findBy(Watch, { hostId })).find(({ health }) => health!.topic === 'OUTSIDE');
+      // Another address has other ports, so all of it begins again.
+      await manager.upsert(HostState, { hostId, topic: 'OUTSIDE', scan: null, seenAt: null, hash: '' }, ['hostId', 'topic']);
+      if (known) await manager.update(Watch, { watchId: known.watchId }, { health: { ...known.health!, addresses } });
+      else await this.watch(manager, host, await this.siteOf(manager, host), ['OUTSIDE'], now, addresses);
+      await WatchService.record(manager, userId, known ? 'WATCH_CHANGED' : 'WATCH_ADDED', titleOfTopic('OUTSIDE'), host.name);
+    });
+  }
+
+  /** What was found without the agent, such as the rules of the provider. It is watched from then on. */
+  static async keepFound(hostId: string, topic: string, lines: Lines, now = new Date()): Promise<void> {
+    await (await systemDataSource()).transaction(async (manager) => {
+      const host = await manager.findOne(Host, { where: { hostId }, lock: { mode: 'pessimistic_write' } });
+      if (!host) return;
+      await keepState(manager, hostId, topic, { hash: hashOf(lines), lines }, now);
+      if (!host.topics.includes(topic)) {
+        await this.watch(manager, host, await this.siteOf(manager, host), [topic], now);
+        await manager.update(Host, { hostId }, { topics: [...host.topics, topic] });
+      }
+      await manager.query(`UPDATE "watch" SET "nextCheckAt" = $3 WHERE "hostId" = $1 AND "health"->>'topic' = $2 AND NOT "isPaused" AND "leaseId" IS NULL`, [hostId, topic, now]);
+    });
   }
 
   /** The token is given back once and never again. */
@@ -108,7 +147,8 @@ export default class HostService {
       const host = await manager.findOne(Host, { where: { hostId }, lock: { mode: 'pessimistic_write' } });
       if (!host) throw new AppError(HostMessages.NOT_FOUND, 404);
       const { latest, name } = host;
-      const known = new Set(latest ? [...topicsIn(latest), ...(latest.items ?? []).map(serviceTopic), ...Object.keys(latest.units).map(unitTopic)] : []);
+      const states = await manager.findBy(HostState, { hostId });
+      const known = new Set(latest ? [...states.flatMap(({ topic }) => (STATES[topic]?.isTried ? [] : [topic])), ...topicsIn(latest), ...(latest.items ?? []).map(serviceTopic), ...Object.keys(latest.units).map(unitTopic)] : []);
       if (topics.some((topic) => !known.has(topic) || !topicOf(topic))) throw new AppError(HostMessages.UNKNOWN_TOPIC, 409);
       const watched = new Set((await manager.findBy(Watch, { hostId })).map(({ health }) => health!.topic));
       const fresh = [...new Set(topics)].filter((topic) => !watched.has(topic));
@@ -118,11 +158,11 @@ export default class HostService {
     });
   }
 
-  static async change(watchId: string, { name, limits, dependsOnId, channelIds }: HostWatchInput, userId: string, now = new Date()): Promise<void> {
+  static async change(watchId: string, { name, limits, ignored, dependsOnId, channelIds }: HostWatchInput, userId: string, now = new Date()): Promise<void> {
     await WatchService.edit(watchId, async (watch, manager) => {
       if (!watch.health) throw new AppError(WatchMessages.WRONG_KIND, 409);
       await WatchService.refuseRing(manager, watchId, dependsOnId);
-      await manager.update(Watch, { watchId }, { name, health: { ...watch.health, limits }, dependsOnId, channelIds, ...(watch.isPaused ? {} : { nextCheckAt: now }), leaseId: null, leaseUntil: null });
+      await manager.update(Watch, { watchId }, { name, health: { ...watch.health, limits, ignored }, dependsOnId, channelIds, ...(watch.isPaused ? {} : { nextCheckAt: now }), leaseId: null, leaseUntil: null });
       await WatchService.record(manager, userId, 'WATCH_CHANGED', name, watch.url);
     });
   }
@@ -145,10 +185,12 @@ export default class HostService {
       const watched = (await manager.findBy(Watch, { hostId })).map(({ health }) => health!.topic);
       const newest = timely.filter(({ items }) => items).sort((a, b) => b.at.getTime() - a.at.getTime())[0];
       const isNew = newest !== undefined && (!host.latest || newest.at.toISOString() > host.latest.at);
-      const latest = isNew ? { ...newest, at: newest.at.toISOString() } : null;
+      const latest = isNew ? { ...newest, at: newest.at.toISOString(), states: {} } : null;
       if (latest) {
         // What every server has is watched without being asked for.
-        const fresh = topicsIn(latest).filter((topic) => !host.topics.includes(topic));
+        const states = Object.entries(newest!.states).filter(([topic]) => Object.hasOwn(STATES, topic) && !STATES[topic]!.isTried);
+        for (const [topic, state] of states) await keepState(manager, hostId, topic, state, now);
+        const fresh = [...topicsIn(latest), ...states.map(([topic]) => topic)].filter((topic) => !host.topics.includes(topic));
         if (fresh.length > 0) await this.watch(manager, host, await this.siteOf(manager, host), fresh, now);
         await manager.update(Host, { hostId }, { seenAt: now, agent, address, upSince: latest.upSince ? new Date(Date.parse(latest.upSince) + shift) : null, latest, about: latest.about ?? host.about, topics: [...host.topics, ...fresh] } as never);
       } else await manager.update(Host, { hostId }, { seenAt: now });
@@ -176,7 +218,9 @@ export default class HostService {
        SELECT e.key, t.at, known.value FROM ends e CROSS JOIN LATERAL generate_series(e.first, e.last, $4::interval) AS t(at) LEFT JOIN known ON known.key = e.key AND known.at = t.at ORDER BY t.at`, [hostId, rules.map(({ key }) => key), from, step]);
     const courses: Course[] = rules.map(({ key, short, label, unit, warn, bad }) => ({ key, short, label, unit, warn: warn ?? null, bad: bad ?? null, points: rows.filter((row) => row.key === key).map(({ at, value: seen }) => ({ at: at.toISOString(), value: seen })) }));
     const incidents: { since: Date; until: Date | null }[] = watch ? await manager.query(`SELECT "downSince" AS since, "upSince" AS until FROM "incident_watch" WHERE "watchId" = $1 AND ("upSince" IS NULL OR "upSince" > $2) ORDER BY "downSince" DESC LIMIT 50`, [watch.watchId, from]) : [];
-    return { courses, incidents: incidents.map(({ since, until }) => ({ since: since.toISOString(), until: until?.toISOString() ?? null })) };
+    const topicItem = latest?.items?.find((item) => serviceTopic(item) === topic);
+    const info = Object.fromEntries(Object.entries(topicItem?.info ?? {}).flatMap(([key, text]) => (INFO[key] && text ? [[INFO[key], text]] : [])));
+    return { courses, info, incidents: incidents.map(({ since, until }) => ({ since: since.toISOString(), until: until?.toISOString() ?? null })) };
   }
 
   /** Hours and days out of the minutes. What a server kept during an outage comes up to a day late, so that much is made again. */
@@ -205,12 +249,12 @@ export default class HostService {
     };
   }
 
-  private static async watch(manager: EntityManager, { hostId, name }: Pick<Host, 'hostId' | 'name'>, siteId: string, topics: string[], now: Date): Promise<void> {
+  private static async watch(manager: EntityManager, { hostId, name }: Pick<Host, 'hostId' | 'name'>, siteId: string, topics: string[], now: Date, addresses: string[] = []): Promise<void> {
     for (const topic of topics) {
       const watchId = randomUUID();
       // Each one by itself at its "host", so that all of a server are judged at once.
       await manager.insert(Watch, {
-        watchId, siteId, name: titleOfTopic(topic).slice(0, 100), watchKind: 'HOST', url: `Server ${name}`, host: watchId, settings: HTTP, health: { hostId, topic, limits: {} }, hostId,
+        watchId, siteId, name: titleOfTopic(topic).slice(0, 100), watchKind: 'HOST', url: `Server ${name}`, host: watchId, settings: HTTP, health: { hostId, topic, limits: {}, ignored: [], addresses }, hostId,
         intervalSeconds: 60, schedule: null, timeZone: null, nextCheckAt: now, plannedAt: now, stateSince: now,
       });
     }

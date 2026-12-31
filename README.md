@@ -15,8 +15,8 @@ It answers three questions, each at an interval of its own, from every 30 second
 2. **Is there something new?** Any page on the internet: a changed text, a new entry, a price below a limit.
 3. **Are the servers well, and as you left them?** Disks, services, updates, backups; firewall, open ports, logins.
 
-**Status: young.** The first two questions are answered, and of the third one how the servers are; firewall, open ports and logins are being
-built. It is tested with real processes and the installer in a test machine, but it has not yet run for weeks anywhere. See the [phases](docs/phases/README.md).
+**Status: young.** The first two questions are answered, and of the third one how the servers are, their firewall and their open ports;
+logins, keys and important files are being built. It is tested with real processes and the installer in a test machine, but it has not yet run for weeks anywhere. See the [phases](docs/phases/README.md).
 
 <p align="center">
   <picture>

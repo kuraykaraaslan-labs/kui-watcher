@@ -6,7 +6,7 @@ import { HostReportSchema, type HostReportInput } from './host.types';
 
 const now = new Date('2026-06-01T12:00:00Z');
 const report = (more: Record<string, unknown> = {}): HostReportInput => HostReportSchema.parse({ at: now.toISOString(), values: {}, items: [], ...more });
-const past = (more: Partial<Past> = {}): Past => ({ range: async () => null, growth: async () => ({ quick: null, steady: null }), restarts: async () => null, ...more });
+const past = (more: Partial<Past> = {}): Past => ({ range: async () => null, growth: async () => ({ quick: null, steady: null }), usual: async () => null, restarts: async () => null, ...more });
 const judge = async (topic: string, one: HostReportInput, before = past(), isTold = false, own = {}) => { const { verdict, unknown } = await judgeHost(topic, one, own, before, isTold, now); return verdict ? [verdict.result, verdict.detail] : unknown!.reason; };
 
 it('looks ahead: a disk that fills up is told before it is full', async () => {
@@ -69,4 +69,13 @@ it('knows its topics', () => {
   expect(topicsIn(report({ values: { 'disk:/': 1, mem: 1, cpu: 1 }, units: { a: ['running', 0, null] } }))).toEqual(['REPORTS', 'DISKS', 'MEMORY', 'LOAD', 'UNITS']);
   expect(rulesFor('service backup /srv/b', report({ items: [{ kind: 'backup', name: '/srv/b', problem: null, values: { age: 5, size: 7 } }] }), { age: { warn: 60, bad: null } }).map(({ key, warn, bad }) => [key, warn, bad])).toEqual([['backup /srv/b/age', 60, undefined], ['backup /srv/b/size', undefined, undefined]]);
   expect([shownValue(1_610_612_736, 'B'), shownValue(90_000, 's'), shownValue(12.34, '%'), shownValue(0, 'B/s'), shownValue(5, 'days')]).toEqual(['1.5 GB', '25 hours', '12.3%', '0 B/s', '5 days']);
+});
+
+it('an unusual jump of what the firewall refuses', async () => {
+  const refused = (perSecond: number) => report({ hasRoot: true, items: [{ kind: 'refused', name: 'packets', problem: null, values: { refused: perSecond } }] });
+  const usual = (middle: number | null, least: number) => past({ usual: async () => middle, range: async () => ({ min: least, max: least }) });
+  expect(await judge('service refused packets', refused(20), usual(0.5, 15))).toEqual(['SLOW', 'Refused by the firewall: 20/s, usually 0.5/s']);
+  expect((await judge('service refused packets', refused(20), usual(0.5, 0.4)))[0]).toBe('OK');
+  expect((await judge('service refused packets', refused(20), usual(null, 15)))[0]).toBe('OK');
+  expect((await judge('service refused packets', refused(0.5), usual(0.001, 0.5)))[0]).toBe('OK');
 });

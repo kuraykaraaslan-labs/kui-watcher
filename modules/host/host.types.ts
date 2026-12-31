@@ -3,6 +3,9 @@ import type { CheckReason, WatchState } from '@/modules/watch/watch.types';
 
 const words = (length: number) => z.string().max(length);
 const time = z.iso.datetime();
+/** A name, and what it is: a port and its program, a rule. Text of another machine. */
+export const LinesSchema = z.record(words(500), words(300)).refine((lines) => Object.keys(lines).length <= 3_000, 'Too many lines');
+export type Lines = z.output<typeof LinesSchema>;
 const Values = z.record(words(300), z.number()).refine((values) => Object.keys(values).length <= 1_000, 'Too many values');
 
 /** A service as the agent sees it. `problem`: why it does not do its work. Everything here is text of another machine. */
@@ -27,6 +30,8 @@ export const HostReportSchema = z.object({
   about: HostAboutSchema.optional(),
   hasRoot: z.boolean().default(false),
   unread: z.array(words(200)).max(20).default([]),
+  /** What the owner agrees to, by topic. The lines come only when they are new, and once an hour. */
+  states: z.record(words(30), z.object({ hash: words(64), lines: LinesSchema.optional() })).default({}),
 });
 export type HostReportInput = z.output<typeof HostReportSchema>;
 export const ReportsDTO = z.object({ version: z.literal(1), agent: words(30), now: time, reports: z.array(HostReportSchema).min(1).max(60) });
@@ -52,22 +57,35 @@ const Limit = z.object({ warn: z.number().nullable(), bad: z.number().nullable()
 export const LimitsSchema = z.record(z.string().max(300), Limit);
 export type Limits = z.infer<typeof LimitsSchema>;
 /** Of a watch over a server: what of it, and the limits that the owner changed. */
-export const HealthSchema = z.object({ hostId: z.uuid(), topic: z.string(), limits: LimitsSchema });
+export const HealthSchema = z.object({
+  hostId: z.uuid(), topic: z.string(), limits: LimitsSchema,
+  /** Of what was agreed: lines that are left out, "*" for anything. */
+  ignored: z.array(z.string()).default([]),
+  /** Only of OUTSIDE: where the ports are tried. */
+  addresses: z.array(z.string()).default([]),
+});
 export type Health = z.infer<typeof HealthSchema>;
 const amount = z.union([z.literal('').transform(() => null), z.null(), z.coerce.number<number | string>()]);
 export const HostWatchDTO = z.object({
   name: z.string().trim().min(1, 'Enter a name').max(100),
   limits: z.record(z.string().max(300), z.object({ warn: amount, bad: amount })).default({}),
+  /** One pattern per line. */
+  ignored: z.string().max(20_000).default('').transform((text) => [...new Set(text.split('\n').map((line) => line.trim()).filter(Boolean))].slice(0, 200)),
   dependsOnId: z.uuid().nullable().default(null),
   channelIds: z.array(z.uuid()).max(100).nullable().default(null),
 });
+/** `hash`: of what the owner was looking at, so that nothing is agreed to that came meanwhile. */
+export const AgreeDTO = z.object({ topic: z.string().max(30), hash: z.string().min(1).max(64), note: z.string().trim().max(500).default('') });
+export type AgreeInput = z.output<typeof AgreeDTO>;
+export const OutsideDTO = z.object({ addresses: z.array(z.union([z.ipv4(), z.ipv6()])).min(1, 'Choose at least one address').max(10) });
 export type HostWatchForm = z.input<typeof HostWatchDTO>;
 export type HostWatchInput = z.output<typeof HostWatchDTO>;
 
 export type Unit = '' | '%' | 'B' | 'B/s' | '/s' | 's' | 'ms' | 'days' | '°C';
 /** `short`: the name under which its limits are kept. */
 export type Course = { key: string; short: string; label: string; unit: Unit; warn: number | null; bad: number | null; points: { at: string; value: number | null }[] };
-export type HostCourses = { courses: Course[]; incidents: { since: string; until: string | null }[] };
+/** `info`: what it says besides its values, by a label. */
+export type HostCourses = { courses: Course[]; info: Record<string, string>; incidents: { since: string; until: string | null }[] };
 export type HostOffer = { topic: string; title: string; problem: string | null; needsLogin: boolean };
 export type HostTopic = { watchId: string; topic: string; name: string; watchKind: 'HOST'; watchState: WatchState; isPaused: boolean; isMeasured: boolean; lastReason: CheckReason | null; lastDetail: string | null };
 export type HostRow = { hostId: string; siteId: string | null; name: string; seenAt: string | null; upSince: string | null; os: string | null; cpu: number | null; mem: number | null; disk: number | null; topics: HostTopic[] };
@@ -75,4 +93,14 @@ export type HostDetails = HostRow & {
   about: HostAbout | null; agent: string | null; hasRoot: boolean; unread: string[]; busiest: HostReportInput['busiest']; offers: HostOffer[]; units: string[];
   /** What the agent could not ask, and the command that allows it. */
   hints: { title: string; command: string }[];
+  /** Its public addresses, and those that are tried from outside. */
+  outside: { offered: string[]; chosen: string[] };
+};
+export type Difference = { added: Lines; removed: Lines; changed: Record<string, [before: string, after: string]> };
+/** `agreed`: null while there is nothing to compare with. `by`: null if nobody has looked at it yet. */
+export type HostStateRow = {
+  topic: string; title: string; watchId: string | null; hash: string; seenAt: string | null; problem: string | null; lines: Lines; difference: Difference;
+  agreed: { at: string; by: string | null; note: string } | null; versions: { at: string; by: string | null; note: string; difference: Difference }[];
+  /** What is known about a line from elsewhere: why this port is open. */
+  remarks: Lines;
 };

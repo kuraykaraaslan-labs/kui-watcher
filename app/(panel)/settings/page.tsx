@@ -11,6 +11,7 @@ const SECTIONS = [
   { href: '/settings/status-pages', title: 'Status pages', description: 'What others may see: chosen sites under chosen names' },
   { href: '/settings/places', title: 'Other places', description: 'A second look from elsewhere, before a site counts as down' },
   { href: '/settings/deployers', title: 'Deployments', description: 'New domains of kui-deployer to watch, and quiet while a site is being deployed' },
+  { href: '/settings/clouds', title: 'Providers', description: 'The firewall that DigitalOcean or Hetzner keeps in front of your servers' },
   { href: '/settings/transfer', title: 'Export and import', description: 'All watches as one file' },
   { href: '/settings/api-keys', title: 'Keys for programs', description: 'For scripts that ask the API; a key can be limited to reading' },
   { href: '/settings/sign-in', title: 'Who may sign in', description: 'The roles of the other site that open this panel' },

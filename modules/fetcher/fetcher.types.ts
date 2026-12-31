@@ -74,6 +74,13 @@ export const ProbeOrderSchema = z.discriminatedUnion('kind', [
 ]);
 export type ProbeOrder = z.infer<typeof ProbeOrderSchema>;
 
+/** Which ports of an own server are open. */
+export const PortsOrderSchema = z.object({ address: z.union([z.ipv4(), z.ipv6()]), ports: z.array(port).min(1).max(1_000), tries: z.number().int().min(1).max(2) });
+export type PortsOrder = z.infer<typeof PortsOrderSchema>;
+/** `isReachable`: false if there is no way to this address at all. */
+export const PortsAnswerSchema = z.object({ open: z.array(port), isReachable: z.boolean() });
+export type PortsAnswer = z.infer<typeof PortsAnswerSchema>;
+
 /** What the worker asks for. */
 export const FetchOrderSchema = z.object({
   url: z.string().max(4_000),

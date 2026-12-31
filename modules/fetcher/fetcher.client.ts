@@ -3,7 +3,7 @@ import { request } from 'node:http';
 import type { z } from 'zod';
 import { serverEnv } from '@/libs/env.server';
 import { PAGE_SECONDS, MOST_WAITING, type BrowserOrder } from '@/modules/browser/browser.types';
-import { FETCH_SECONDS, FetchAnswerSchema, ProbeAnswerSchema, type FetchAnswer, type FetchOrder, type ProbeAnswer, type ProbeOrder } from './fetcher.types';
+import { FETCH_SECONDS, FetchAnswerSchema, PortsAnswerSchema, ProbeAnswerSchema, type FetchAnswer, type FetchOrder, type PortsAnswer, type PortsOrder, type ProbeAnswer, type ProbeOrder } from './fetcher.types';
 
 const TIMEOUT_MS = 3_000;
 /** The fetcher ends by itself before this. */
@@ -54,3 +54,5 @@ export const fetchThroughFetcher = (order: FetchOrder, stopped?: AbortSignal): P
 /** The same with a browser, for pages that only their scripts fill. */
 export const openInBrowser = (order: BrowserOrder, stopped?: AbortSignal): Promise<FetchAnswer> => ask(FetchAnswerSchema, serverEnv().BROWSER_SOCKET, '/open', order, BROWSER_TIMEOUT_MS, stopped);
 export const probeThroughFetcher = (order: ProbeOrder, stopped?: AbortSignal): Promise<ProbeAnswer> => ask(ProbeAnswerSchema, serverEnv().FETCHER_SOCKET, '/probe', order, FETCH_TIMEOUT_MS, stopped);
+/** 1000 ports, each twice, take half a minute. */
+export const tryPorts = (order: PortsOrder, stopped?: AbortSignal): Promise<PortsAnswer> => ask(PortsAnswerSchema, serverEnv().FETCHER_SOCKET, '/ports', order, 45_000, stopped);

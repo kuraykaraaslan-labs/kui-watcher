@@ -44,8 +44,7 @@ other people's sites, crawling whole sites.
 | `TCP`, `DNS` | Does the port answer, does the record say what it should? | 8 |
 | `HEARTBEAT` | Did the job report in time? The job calls us | 8 |
 | `HOST` | Is the server healthy? Its agent reports | 12 |
-| `PORTS`, `FIREWALL` | Is open what should be open, and nothing else? | 13 |
-| `STATE` | Are accounts, keys and important files as agreed? | 14 |
+| `HOST`, an agreed state | Is open what should be open, and nothing else? Are accounts, keys and important files as agreed? | 13, 14 |
 
 ## 3. Where it runs
 
@@ -150,8 +149,11 @@ one message, an alarm is an incident. A stopped service must be seen in two repo
 seconds when something changed. What is known about each kind of service stands in one table, `host.topics.ts`: its few values,
 their units and limits.
 
-**Agreed state** is the same machine as section 6: a snapshot, a difference, a message. The first report is shown to the owner,
-who confirms it. Later a difference is either "that was me", which makes it the new agreed state, or an incident.
+**Agreed state** is the same idea as section 6: a snapshot, a difference, a message. A state is a list of lines, each with a name and a
+value: a port and its program, a rule, a peer. Lines are compared by name, so their order never counts. The first list is what later ones
+are compared with, and the owner is asked to look through it. Later a difference is either "that was me", which makes it the new agreed
+state, or an incident. Which states there are stands in the table `STATES` of `host.topics.ts`. Two of them do not come from the agent:
+the ports that open from outside are tried by the fetcher, and the rules of a provider are read through its API.
 
 ## 8. Security rules
 
@@ -182,7 +184,9 @@ who confirms it. Later a difference is either "that was me", which makes it the 
 | `snapshot` | Cleaned text, compressed, by hash | The last 50 per watch, and those with a change that was kept |
 | `change` | From, to, amount, read or not | Always |
 | `host`, `host_report`, `host_summary` | Servers with the hash of their token and the newest report; the values of each minute; the least, usual and most of each hour and day | Until deleted; 14 days; 90 days and always |
+| `host_state` | The newest list of lines of each state, and how far the look from outside is | Until deleted |
 | `agreed_state` | What was confirmed, by whom and when, with all earlier versions | Always |
+| `cloud_account` | A connected provider, its token encrypted | Until deleted |
 | `event` | Logins, restarts, deployments, changes | 1 year |
 | `api_key`, `deployer` | Keys for programs as their hash; a connected kui-deployer with its last answer | Until deleted |
 | `channel`, `delivery` | Ways to tell somebody, and whether it arrived | Deliveries 90 days |

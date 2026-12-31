@@ -18,7 +18,7 @@ only when every line under "Done when" has been checked for real.
 | 10 | [History and status page](10-history-and-status-page.md) | Uptime over months; a page to share | 3 | Built, 31 December 2026 |
 | 11 | [Connections](11-connections.md) | kui-deployer, webhooks and an API | 4 | Built, 31 December 2026; kui-deployer itself does not answer yet |
 | 12 | [Server health](12-server-health.md) | A small agent tells how each server and its services are | 4 | Being tried on real services |
-| 13 | [Firewall and network](13-firewall-and-network.md) | Open is what should be open, and nothing else | 5, 12 | Planned |
+| 13 | [Firewall and network](13-firewall-and-network.md) | Open is what should be open, and nothing else | 5, 12 | Built, 31 December 2026; not yet tried on a real server or with a provider |
 | 14 | [Security events](14-security-events.md) | Logins, keys and important files are watched | 12, 13 | Planned |
 | 15 | [Control room](15-control-room.md) | What runs where, and what changed before it failed | 11, 12 | Planned |
 

@@ -56,6 +56,7 @@ export const REASONS: Record<CheckReason, string> = {
   HOST: 'Hardware is failing',
   SERVICE: 'Service does not work',
   LIMIT: 'Over its limit',
+  NOT_AGREED: 'Not as agreed',
 };
 
 export default WatchMessages;

@@ -14,6 +14,9 @@ const SUPPORT_DAYS = 60;
 const MOST_RESTARTS = 3;
 /** Once told, it has to get a little better than the limit before it counts as well. */
 const EASE = 0.05;
+/** Below that many each second nothing is a jump. */
+const LEAST_JUMP = 1;
+const JUMP_MINUTES = 10;
 /** End of the free support, by distribution and version. */
 const SUPPORT: Record<string, string> = {
   'debian 11': '2026-08-31', 'debian 12': '2028-06-30', 'debian 13': '2030-06-30',
@@ -26,6 +29,8 @@ export type Past = {
   range: (key: string, minutes: number) => Promise<{ min: number; max: number } | null>;
   /** How much it grows each second, over the last half hour and over the last day; null if it is not clear. */
   growth: (key: string) => Promise<{ quick: number | null; steady: number | null }>;
+  /** Its middle over the last week, or null if less than a day is known. */
+  usual: (key: string) => Promise<number | null>;
   /** How often each unit had been started again by itself ten minutes ago; null if nobody knows. */
   restarts: () => Promise<Record<string, number> | null>;
 };
@@ -59,6 +64,10 @@ async function judgeValues(rules: Rule[], values: (rule: Rule) => number | undef
     if (value === undefined) continue;
     const level = await overLimit(rule, value, past, isTold);
     const text = `${rule.label}: ${shownValue(value, rule.unit)}${rule.minutes ? ` for ${inTime(rule.minutes * 60)}` : ''}`;
+    if (rule.jump && value >= LEAST_JUMP) {
+      const [range, usual] = [await past.range(rule.key, JUMP_MINUTES), await past.usual(rule.key)];
+      if (range && usual !== null && range.min >= LEAST_JUMP && range.min >= usual * rule.jump * (isTold ? 0.5 : 1)) warnings.push(`${rule.label}: ${shownValue(value, rule.unit)}, usually ${shownValue(usual, rule.unit)}`);
+    }
     if (level) (level === 'BAD' ? bads : warnings).push(text);
     else if (rule.key.startsWith('disk:')) {
       const { quick, steady } = await past.growth(rule.key);
@@ -77,7 +86,7 @@ const isRunning = (state: string | undefined): boolean => state === 'running' ||
 /** How one topic of a server stands, by its newest report. */
 export async function judgeHost(text: string, report: HostReportInput, own: Limits | null, past: Past, isTold: boolean, now: Date): Promise<Judgement> {
   const topic = topicOf(text);
-  if (!topic) return { verdict: null, unknown: { reason: 'NO_REPORT', detail: 'This is not known any more.' }, isSure: true };
+  if (!topic || topic.kind === 'STATE') return { verdict: null, unknown: { reason: 'NO_REPORT', detail: 'This is not known any more.' }, isSure: true };
   const verdictOf = (reason: CheckReason, bads: string[], warnings: string[], isSure = true): Judgement => ({ verdict: bads.length > 0 ? bad(reason, list([...bads, ...warnings])) : warnings.length > 0 ? attention(list(warnings)) : FINE, isSure });
   if (topic.kind === 'UNIT') {
     const [state] = report.units[topic.name] ?? [];
@@ -89,7 +98,7 @@ export async function judgeHost(text: string, report: HostReportInput, own: Limi
   if (topic.kind === 'SERVICE') {
     const item = report.items?.find(({ kind, name }) => kind === topic.service && name === topic.name);
     if (!item) {
-      const needsRoot = ['peer', 'wireguard', 'openvpn', 'docker', 'container', 'bans'].includes(topic.service);
+      const needsRoot = ['peer', 'wireguard', 'openvpn', 'docker', 'container', 'bans', 'refused'].includes(topic.service);
       if (needsRoot && !report.hasRoot) return { verdict: null, unknown: { reason: 'NO_REPORT', detail: 'The part of the agent that reads this does not run: look at kui-watcher-agent-root.timer.' }, isSure: true };
       return { verdict: bad('SERVICE', 'It is not there any more'), isSure: false };
     }

@@ -23,7 +23,7 @@ export const CheckReasonEnum = z.enum([...FetchFailureEnum.options, 'STATUS', 'T
   /** Only of facts. */
   'GREETING', 'RECORD', 'NAME_ENDED', 'NO_END', 'JOB_MISSING', 'JOB_FAILED', 'JOB_STUCK', 'NO_BEAT',
   /** Only of our own servers. */
-  'SILENT', 'NO_REPORT', 'HOST', 'SERVICE', 'LIMIT']);
+  'SILENT', 'NO_REPORT', 'HOST', 'SERVICE', 'LIMIT', 'NOT_AGREED']);
 export type CheckReason = z.infer<typeof CheckReasonEnum>;
 
 /** What makes an answer good. Kept as JSON, because each kind of watch has its own. */

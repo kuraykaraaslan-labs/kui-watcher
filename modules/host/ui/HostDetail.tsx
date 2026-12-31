@@ -13,6 +13,8 @@ import { shownValue, unitTopic } from '../host.topics';
 import type { HostDetails } from '../host.types';
 import { HostCharts } from './HostCharts';
 import { InstallCard } from './InstallCard';
+import { OutsideCard } from './OutsideCard';
+import { StateCards } from './StateCards';
 
 const REFRESH_MS = 10_000;
 
@@ -81,6 +83,8 @@ export function HostDetail({ hostId }: { hostId: string }) {
           </div>
         </Card>
       )}
+      {host.seenAt && <StateCards hostId={hostId} />}
+      {host.seenAt && <OutsideCard key={host.outside.chosen.join()} hostId={hostId} outside={host.outside} onDone={reload} />}
       {hints.length > 0 && (
         <Card title="To see more">
           <DescriptionList columns={1} layout="stacked" items={hints.map(({ title, command }) => ({ label: title, value: <code className="text-xs break-all">{command}</code>, copyValue: command }))} />

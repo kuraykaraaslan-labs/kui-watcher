@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertBanner, ButtonGroup, Card, LineChart } from '@kuraykaraaslan/kui-react/ui';
+import { AlertBanner, ButtonGroup, Card, DescriptionList, LineChart } from '@kuraykaraaslan/kui-react/ui';
 import { useState } from 'react';
 import { useApi } from '@/libs/axios/use-api';
 import { shownValue } from '../host.topics';
@@ -37,7 +37,13 @@ function Chart({ course: { key, label, unit, warn, bad, points }, incidents }: {
 function Charts({ hostId, topic, window }: { hostId: string; topic: string; window: Window }) {
   const { data, error } = useApi<HostCourses>(`/hosts/${encodeURIComponent(hostId)}/values?${new URLSearchParams({ topic, window })}`, REFRESH_MS);
   if (error && !data) return <AlertBanner variant="warning" message={error} />;
-  return <>{data?.courses.map((course) => <Chart key={course.key} course={course} incidents={data.incidents} />)}</>;
+  const info = Object.entries(data?.info ?? {});
+  return (
+    <>
+      {data?.courses.map((course) => <Chart key={course.key} course={course} incidents={data.incidents} />)}
+      {info.length > 0 && <div className="lg:col-span-2"><DescriptionList columns={1} layout="stacked" items={info.map(([label, value]) => ({ label, value }))} /></div>}
+    </>
+  );
 }
 
 /** The values of one thing, or of several, with its incidents in red. */

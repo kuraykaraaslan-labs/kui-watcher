@@ -1,7 +1,7 @@
 import type { HostItem, HostReportInput, Limits, Unit } from './host.types';
 
-/** `minutes`: so long it has to be over the limit. `isLow`: too little is bad, not too much. */
-export type ValueRule = { label: string; unit: Unit; warn?: number; bad?: number; minutes?: number; isLow?: boolean };
+/** `minutes`: so long it has to be over the limit. `isLow`: too little is bad, not too much. `jump`: so many times the usual is worth a look. */
+export type ValueRule = { label: string; unit: Unit; warn?: number; bad?: number; minutes?: number; isLow?: boolean; jump?: number };
 type ServiceRule = { name: string; values: Record<string, ValueRule> };
 
 const PERCENT = { unit: '%', warn: 80, bad: 95 } as const;
@@ -19,6 +19,7 @@ export const SERVICES: Record<string, ServiceRule> = {
   openvpn: { name: 'OpenVPN', values: { clients: { label: 'Connected', unit: '' }, certDays: { label: 'Its certificate ends in', unit: 'days', warn: 21, bad: 3, isLow: true } } },
   docker: { name: 'Docker', values: { running: { label: 'Running containers', unit: '' }, all: { label: 'All containers', unit: '' } } },
   container: { name: 'Container', values: { memory: { label: 'Memory', unit: 'B' } } },
+  refused: { name: 'Refused', values: { refused: { label: 'Refused by the firewall', unit: '/s', jump: 10 } } },
   bans: { name: 'Bans', values: { banned: { label: 'Banned addresses', unit: '' } } },
   backup: { name: 'Backup', values: { age: { label: 'Age of the newest file', unit: 's', warn: 93_600, bad: 180_000 }, size: { label: 'Its size', unit: 'B' } } },
   ssh: { name: 'SSH, port', values: {} },
@@ -40,11 +41,21 @@ export const TOPICS: Record<string, { name: string; keys: Record<string, ValueRu
   UPDATES: { name: 'Updates', keys: { security: { label: 'Security updates that wait', unit: '', warn: 1, minutes: 3 * 1_440 }, updates: { label: 'All that wait', unit: '' } } },
 };
 
+/** What the owner agreed to, and everything else is a change. Those with `isTried` are found by us and not told by the agent. */
+export const STATES: Record<string, { name: string; about: string; isTried?: boolean }> = {
+  LISTENING: { name: 'Who listens', about: 'Programs that others can reach, by port and address. What only the server itself reaches is left out' },
+  FIREWALL: { name: 'Firewall rules', about: 'Everything that iptables, ufw and nftables have loaded. Counters, bans and addresses of containers do not count' },
+  PEERS: { name: 'WireGuard peers', about: 'Who may come in, by the beginning of the public key' },
+  OUTSIDE: { name: 'Open from outside', about: 'Ports that answered us: the usual ones every hour, all of them every night. Only TCP', isTried: true },
+  CLOUD: { name: 'Firewall of the provider', about: 'The rules that the provider keeps in front of the server', isTried: true },
+};
+
 export const serviceTopic = ({ kind, name }: Pick<HostItem, 'kind' | 'name'>): string => `service ${kind} ${name}`;
 export const unitTopic = (name: string): string => `unit ${name}`;
-export type Topic = { kind: 'HOST'; name: string } | { kind: 'SERVICE'; service: string; name: string } | { kind: 'UNIT'; name: string };
+export type Topic = { kind: 'HOST'; name: string } | { kind: 'STATE'; name: string } | { kind: 'SERVICE'; service: string; name: string } | { kind: 'UNIT'; name: string };
 export function topicOf(text: string): Topic | null {
   if (Object.hasOwn(TOPICS, text)) return { kind: 'HOST', name: text };
+  if (Object.hasOwn(STATES, text)) return { kind: 'STATE', name: text };
   const [, first, rest] = /^(service|unit) (.+)$/.exec(text) ?? [];
   if (first === 'unit') return { kind: 'UNIT', name: rest! };
   const [, service, name] = /^(\S+) (.+)$/.exec(rest ?? '') ?? [];
@@ -53,6 +64,7 @@ export function topicOf(text: string): Topic | null {
 export function titleOfTopic(text: string): string {
   const topic = topicOf(text);
   if (!topic) return text;
+  if (topic.kind === 'STATE') return STATES[topic.name]!.name;
   return topic.kind === 'HOST' ? TOPICS[topic.name]!.name : topic.kind === 'UNIT' ? topic.name : ['nginx', 'caddy', 'docker'].includes(topic.service) ? SERVICES[topic.service]!.name : `${SERVICES[topic.service]!.name} ${topic.name}`;
 }
 /** Under this name a value of a service stands among those of its server. */
@@ -71,7 +83,7 @@ export type Rule = ValueRule & { key: string; short: string };
 export function rulesFor(text: string, report: HostReportInput, own: Limits | null): Rule[] {
   const topic = topicOf(text);
   const withOwn = (rule: ValueRule, short: string, key: string, label = rule.label): Rule => { const mine = own?.[short]; return { ...rule, key, short, label, ...(mine ? { warn: mine.warn ?? undefined, bad: mine.bad ?? undefined } : {}) }; };
-  if (!topic) return [];
+  if (!topic || topic.kind === 'STATE') return [];
   if (topic.kind === 'UNIT') return report.units[topic.name]?.[2] ? [withOwn({ label: 'Memory', unit: 'B' }, 'memory', `memory:${topic.name}`)] : [];
   if (topic.kind === 'HOST') {
     return Object.entries(TOPICS[topic.name]!.keys).flatMap(([begin, rule]) => Object.keys(report.values).filter((key) => (begin.endsWith(':') ? key.startsWith(begin) : key === begin))

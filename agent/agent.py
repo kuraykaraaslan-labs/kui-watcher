@@ -16,6 +16,7 @@ import ctypes
 import glob
 import hashlib
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -38,6 +39,9 @@ MOST_KEPT = 1440
 MOST_AT_ONCE = 60
 MOST_VALUES = 1000
 MOST_ITEMS = 500
+MOST_LINES = 3000
+# A change of what was agreed is read again after so long, so that a program that is just starting again is no news.
+SETTLE = float(os.environ.get('KUI_AGENT_SETTLE', 15))
 TIMEOUT = 15
 HOUR = 3600
 # Pseudo devices, and network cards of containers.
@@ -650,12 +654,246 @@ def hardware():
     return {'problems': problems[:20], 'values': values}
 
 
+# --- What the owner agreed to: read as lines, a name and what it is. The watcher compares them --------------------------
+
+def listeners(text, first_random):
+    """From `ss`: which program can be reached on which address and port. What only this machine reaches is left out."""
+    found = collections.defaultdict(set)
+    for line in text.splitlines():
+        parts = line.split(None, 6)
+        if len(parts) < 6:
+            continue
+        kind, (address, _, port) = parts[0].upper(), parts[4].rpartition(':')
+        address = address.strip('[]')
+        if '%lo' in address or address.startswith(('127.', '::1', 'fe80:', '::ffff:127.')) or not port.isdigit():
+            continue
+        programs = set(re.findall(r'\("([^"]*)"', parts[6] if len(parts) > 6 else ''))
+        # Programs that ask something by UDP get any high port for a moment. Without a program it is the kernel, such as WireGuard.
+        if kind == 'UDP' and programs and int(port) >= first_random:
+            continue
+        where = {'*': 'all addresses', '0.0.0.0': 'all IPv4 addresses', '::': 'all IPv6 addresses'}.get(address, address.partition('%')[0].strip('[]'))
+        found['{} {} on {}'.format(kind, port, where)] |= programs or {'the kernel'}
+    return {name: ', '.join(sorted(programs)) for name, programs in found.items()}
+
+
+# Rules that programs write by themselves, all day long.
+PROGRAMS_CHAIN = re.compile(r'^(f2b-|crowdsec|KUBE-|CNI-|cali-|LIBVIRT)', re.I)
+PROGRAMS_TABLE = re.compile(r'^(f2b-|crowdsec|kube-|cni)', re.I)
+
+
+def container_networks():
+    found = []
+    for card in json.loads(run(['ip', '-j', 'addr']) or '[]'):
+        if re.match(r'^(docker\d*|br-[0-9a-f]{12})$', card.get('ifname', '')):
+            found += [ipaddress.ip_interface('{}/{}'.format(one['local'], one['prefixlen'])).network for one in card.get('addr_info', []) if one.get('scope') == 'global']
+    return found
+
+
+def without_containers(rule, networks):
+    """Containers get another address with every start, and their networks another name. That is no change of the rules."""
+    rule = re.sub(r'\bbr-[0-9a-f]{12}\b', 'bridge', rule)
+
+    def name(match):
+        try:
+            address = ipaddress.ip_interface(match[0])
+        except ValueError:
+            return match[0]
+        return next(('a-container' if address.network.prefixlen == address.max_prefixlen else 'its-network' for network in networks if address.version == network.version and address.ip in network), match[0])
+
+    return re.sub(r'(?<![\w.:])(?:\d+\.\d+\.\d+\.\d+|[0-9a-f]*:[0-9a-f:]+)(?:/\d+)?(?![\w.])', name, rule) if networks else rule
+
+
+def tables_rules(text, family, networks):
+    """From iptables-save -c. Gives the rules, the names of its tables, how many packets were refused, and whether what comes in is filtered."""
+    lines, tables, refused, table, is_filtered = {}, set(), 0, '', False
+    for line in text.splitlines():
+        if line.startswith('*'):
+            table = line[1:].strip()
+            tables.add(table)
+            continue
+        chain = re.match(r'^:(\S+) (\S+)(?: \[(\d+):)?', line)
+        if chain:
+            # "ACCEPT" says nothing: every chain begins so, also one that something else has just made.
+            if chain[2] not in ('-', 'ACCEPT'):
+                lines['{} {} {}: everything else'.format(family, table, chain[1])] = chain[2]
+                refused += int(chain[3] or 0) if chain[1] == 'INPUT' else 0
+                is_filtered |= table == 'filter' and chain[1] == 'INPUT'
+            continue
+        rule = re.match(r'^(?:\[(\d+):\d+\] )?-A (\S+) (.*)$', line)
+        if not rule:
+            continue
+        packets, chain, text = rule.groups()
+        target = re.search(r'-j (\S+)', text)
+        if PROGRAMS_CHAIN.match(chain) or (target and PROGRAMS_CHAIN.match(target[1])):
+            continue
+        if target and target[1] in ('DROP', 'REJECT') and table == 'filter' and 'INPUT' in chain.upper():
+            refused += int(packets or 0)
+            # One for everything, not for a single sender.
+            is_filtered |= chain == 'INPUT' and text.startswith('-j')
+        # A port of a container for this machine alone.
+        if '-d 127.0.0.1/32' in text:
+            continue
+        lines['{} {} {} {}'.format(family, table, chain, without_containers(text, networks))[:480]] = ''
+    return lines, tables, refused, is_filtered
+
+
+def nft_rules(text, known, networks):
+    """From `nft list ruleset`, without the tables that iptables has shown already."""
+    lines, refused, guards = {}, 0, set()
+    table, block, waiting = None, None, ''
+    for line in text.splitlines():
+        waiting = (waiting + ' ' + line.strip()).strip()
+        if not waiting or waiting.startswith('#'):
+            waiting = ''
+            continue
+        if block is None:
+            begin = re.match(r'^table (\S+) (\S+) \{$', waiting) if table is None else None
+            if begin:
+                table, waiting = (begin[1], begin[2]), ''
+                is_left_out = PROGRAMS_TABLE.match(begin[2]) or begin[2] in known.get(begin[1], ())
+                continue
+            begin = re.match(r'^(chain|set|map|flowtable|counter|quota|limit|secmark|ct \w+) (\S+) \{', waiting) if table else None
+            if waiting == '}':
+                table, waiting = None, ''
+                continue
+            if begin and waiting.count('{') == waiting.count('}') + 1 and waiting.endswith('{'):
+                block, waiting = [begin[1], begin[2], '', []], ''
+                continue
+        # A rule, or the content of a set, can go over several lines.
+        if waiting.count('{') > waiting.count('}'):
+            continue
+        if waiting != '}':
+            if block is None:
+                waiting = ''
+                continue
+            if not is_left_out and not PROGRAMS_CHAIN.match(block[1]):
+                packets = re.search(r'counter packets (\d+)', waiting)
+                rule = re.sub(r'counter packets \d+ bytes \d+', 'counter', waiting)
+                is_input = 'hook input' in block[2]
+                if block[0] == 'chain':
+                    if is_input and re.search(r'\b(drop|reject)\b', rule):
+                        refused += int(packets[1]) if packets else 0
+                        if 'policy drop' in rule or re.match(r'^(counter )?(log [^;]*)?(drop|reject)\b', rule):
+                            guards |= {'IPv4', 'IPv6'} if table[0] == 'inet' else {'IPv6' if table[0] == 'ip6' else 'IPv4'}
+                    if 'type filter hook input' in rule:
+                        block[2] = rule
+                        if 'policy drop' in rule:
+                            guards |= {'IPv4', 'IPv6'} if table[0] == 'inet' else {'IPv6' if table[0] == 'ip6' else 'IPv4'}
+                    lines['nft {} {} {} {}'.format(table[0], table[1], block[1], without_containers(rule, networks))[:480]] = ''
+                else:
+                    block[3].append(rule)
+            waiting = ''
+            continue
+        if block:
+            content = ' '.join(block[3])
+            # What programs put in and take out by themselves is not the owner's.
+            if block[0] in ('set', 'map') and not is_left_out:
+                if re.search(r'\b(timeout|dynamic)\b', content):
+                    content = re.sub(r'elements = \{.*?\}', '', content)
+                lines['nft {} {} {} {}'.format(table[0], table[1], block[0], block[1])] = fitting(content)
+        block, waiting = None, ''
+    return lines, refused, guards
+
+
+def fitting(text, most=280):
+    return text if len(text) <= most else '{}... ({})'.format(text[:most - 20], hashlib.sha256(text.encode()).hexdigest()[:12])
+
+
+def firewall():
+    """All rules as text, whoever made them: iptables, ufw, nftables. And how many packets they refused so far, or None."""
+    lines, known, refused, guards, is_read, networks = {}, {}, 0, set(), False, container_networks()
+    for family, base, name, six in (('IPv4', 'iptables', 'ip', ''), ('IPv6', 'ip6tables', 'ip6', '6')):
+        # The old kind only if it is in use: asking for it would load it.
+        ways = [base + '-nft-save'] + ([base + '-legacy-save'] if read('/proc/net/ip{}_tables_names'.format(six)).strip() else [])
+        texts = [text for text in (run([way, '-c']) for way in ways) if text is not None] or [text for text in [run([base + '-save', '-c'])] if text is not None]
+        for text in texts:
+            is_read = True
+            more, tables, count, is_filtered = tables_rules(text, family, networks)
+            lines.update(more)
+            known.setdefault(name, set()).update(tables)
+            refused += count
+            guards |= {family} if is_filtered else set()
+    text = run(['nft', 'list', 'ruleset'])
+    if text is not None:
+        is_read = True
+        more, count, more_guards = nft_rules(text, known, networks)
+        lines.update(more)
+        refused += count
+        guards |= more_guards
+    if not is_read:
+        return None, None
+    ufw = re.search(r'^ENABLED=(\w+)', read('/etc/ufw/ufw.conf'), re.M)
+    if ufw:
+        lines['ufw'] = 'on' if ufw[1].lower() == 'yes' else 'off'
+    for family in ('IPv4', 'IPv6'):
+        lines['Incoming {} is filtered'.format(family)] = 'yes' if family in guards else 'no'
+    return lines, refused
+
+
+def countries(addresses):
+    """Of IPv4 addresses, from the file of the package tor-geoipdb if it is there. It is read once and not kept."""
+    wanted, found = sorted(int(ipaddress.ip_address(one)) for one in addresses if ':' not in one), collections.Counter()
+    try:
+        with open('/usr/share/tor/geoip', encoding='ascii', errors='replace') as file:
+            for line in file:
+                if not wanted:
+                    break
+                if line[0] == '#':
+                    continue
+                begin, end, country = line.strip().split(',')
+                while wanted and wanted[0] < int(begin):
+                    wanted.pop(0)
+                while wanted and wanted[0] <= int(end):
+                    wanted.pop(0)
+                    found[country] += 1
+    except (OSError, ValueError):
+        pass
+    return found
+
+
+def refused_log(text):
+    """Which ports were tried, and from which countries, by what the firewall wrote into the log of the kernel. The addresses stay here."""
+    ports, senders = collections.Counter(), []
+    for line in text.splitlines():
+        sender, port, kind = re.search(r'\bSRC=(\S+)', line), re.search(r'\bDPT=(\d+)', line), re.search(r'\bPROTO=(\w+)', line)
+        if sender and port and kind and re.search(r'block|drop|reject|den[iy]|refuse', line.partition('IN=')[0], re.I):
+            ports['{} {}'.format(kind[1], port[1])] += 1
+            senders.append(sender[1])
+
+    def told(counter):
+        return ', '.join('{} ({})'.format(name, count) for name, count in counter.most_common(8))
+
+    return {'ports': told(ports), 'countries': told(countries(senders))}
+
+
+def states(items):
+    """Everything that the owner agrees to. One that cannot be read is left out, and then nothing is said about it."""
+    found, problems, refused = {}, [], None
+    try:
+        text = run(['ss', '-H', '-tulpn'])
+        if text is not None:
+            found['LISTENING'] = listeners(text, int((read('/proc/sys/net/ipv4/ip_local_port_range') or '32768').split()[0]))
+    except Exception as error:
+        problems.append('listening: {}'.format(type(error).__name__))
+    try:
+        lines, refused = firewall()
+        if lines is not None:
+            found['FIREWALL'] = lines
+    except Exception as error:
+        problems.append('firewall: {}'.format(type(error).__name__))
+    if any(one['kind'] == 'wireguard' for one in items):
+        found['PEERS'] = {one['name']: one['info'].get('addresses', '') for one in items if one['kind'] == 'peer'}
+    # A report that is too long would not be taken at all.
+    return {name: dict([(name, value[:290]) for name, value in sorted(lines.items())][:MOST_LINES if sum(map(len, lines)) < 300_000 else 500]) for name, lines in found.items()}, refused, problems
+
+
 def as_root():
     now = time.time()
     try:
-        kept = json.loads(read(FACTS) or '{}').get('kept', {})
+        before = json.loads(read(FACTS) or '{}')
     except ValueError:
-        kept = {}
+        before = {}
+    kept = before.get('kept', {})
     cache = Cache(kept)
     items, problems = [], []
     for name, work in (('wireguard', lambda: wireguard(now)), ('openvpn', lambda: cache.get('openvpn', 50, lambda: openvpn(now), now)), ('docker', docker), ('incus', incus), ('bans', lambda: cache.get('bans', 600, bans, now))):
@@ -668,6 +906,18 @@ def as_root():
         facts['hardware'] = cache.get('hardware', HOUR, hardware, now)
     except Exception as error:
         problems.append('hardware: {}'.format(type(error).__name__))
+    agreed, refused, more = states(items)
+    if before.get('states') and agreed != before['states']:
+        time.sleep(SETTLE)
+        again, refused, more = states(items)
+        # What is still changing is told with the next look, a minute from now.
+        agreed = {name: lines if lines == again.get(name) else before['states'].get(name, lines) for name, lines in agreed.items()}
+    facts['states'] = agreed
+    problems += more
+    if refused is not None:
+        since = cache.kept.get('refused', [now - 600])[0]
+        seen = cache.get('refused', 600, lambda: refused_log(run(['journalctl', '-k', '-q', '-o', 'cat', '--since', '@{}'.format(int(max(since, now - HOUR)))], 20) or ''), now)
+        items.append(item('refused', 'packets', None, {'refused': refused}, seen))
     facts['kept'] = cache.kept
     text, path = json.dumps(facts), FACTS + '.new'
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640), 'w') as file:
@@ -726,7 +976,7 @@ class Collector:
                 count = one['values'].pop('requestCount', None)
                 if count is not None and 'answers' not in one['values']:
                     one['values']['answers'] = self.rate('nginx', count, now)
-            for key in ('evicted', 'slow', 'received', 'sent'):
+            for key in ('evicted', 'slow', 'received', 'sent', 'refused'):
                 if key in one['values']:
                     one['values'][key] = self.rate((one['kind'], one['name'], key), one['values'][key], now)
             one['values'] = {key: round(value, 3) for key, value in one['values'].items() if value is not None}
@@ -740,12 +990,13 @@ class Collector:
             'values': {key: round(value, 3) for key, value in values.items() if value is not None}, 'items': items, 'units': services, 'lateTimers': self.cache.get('timers', 300, lambda: late_timers(now)),
             'hardware': hard.get('problems'), 'restartSince': wanted and datetime.fromtimestamp(wanted, timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z'),
             'busiest': busiest(), 'about': self.cache.get('about', HOUR, about), 'hasRoot': bool(root), 'unread': root.get('unread', []),
+            'states': {name: {'hash': hashlib.sha256(json.dumps(lines, sort_keys=True).encode()).hexdigest()[:32], 'lines': lines} for name, lines in root.get('states', {}).items()},
         }
 
 
 def looks(report):
     """What is well and what is not. If that changed, the next report comes sooner."""
-    return hashlib.sha256(json.dumps([[one['kind'], one['name'], one['problem'] is None] for one in report['items']] + sorted([name, state[0] in ('running', 'exited')] for name, state in report['units'].items())).encode()).digest()
+    return hashlib.sha256(json.dumps([[one['kind'], one['name'], one['problem'] is None] for one in report['items']] + sorted([name, state[0] in ('running', 'exited')] for name, state in report['units'].items()) + [[name, state['hash']] for name, state in report['states'].items()]).encode()).digest()
 
 
 def short(report):
@@ -766,6 +1017,7 @@ class Sender:
         self.path = os.path.join(STATE, 'waiting.jsonl')
         self.waiting = collections.deque((line for line in read(self.path).splitlines() if line), MOST_KEPT)
         self.written, self.has_reported = len(self.waiting), False
+        self.told = {}
 
     def post(self, reports):
         kind = http.client.HTTPSConnection if self.where.scheme == 'https' else http.client.HTTPConnection
@@ -780,9 +1032,12 @@ class Sender:
             line.close()
 
     def send(self, report):
-        """The new one first, so that the watcher hears at once that we are back."""
+        """The new one first, so that the watcher hears at once that we are back. The lines of what was agreed go along only if they are new, and once an hour."""
+        now = time.time()
+        fresh = {name: state['hash'] for name, state in report['states'].items() if self.told.get(name, ('', 0))[0] != state['hash'] or not 0 <= now - self.told[name][1] < HOUR}
+        slim = dict(report, states={name: state if name in fresh else {'hash': state['hash']} for name, state in report['states'].items()})
         try:
-            status = self.post([json.dumps(report, separators=(',', ':'))])
+            status = self.post([json.dumps(slim, separators=(',', ':'))])
             problem = None if status == 200 else 'It answered with {}'.format(status)
         except (OSError, http.client.HTTPException) as error:
             problem = str(error)
@@ -796,6 +1051,7 @@ class Sender:
             else:
                 self.add(self.waiting[-1])
             return
+        self.told.update((name, (known, now)) for name, known in fresh.items())
         if not self.has_reported:
             print('Reported', flush=True)
             self.has_reported = True
@@ -829,6 +1085,25 @@ class Sender:
             print('Cannot be kept: {}'.format(error), file=sys.stderr)
 
 
+def wait(seconds, seen):
+    """Until the next report is due, or the part for root found something else than was agreed."""
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        time.sleep(max(0, min(5, until - time.monotonic())))
+        written = changed_at(FACTS)
+        if written != wait.written:
+            wait.written = written
+            try:
+                known = json.loads(read(FACTS) or '{}').get('states', {})
+            except ValueError:
+                continue
+            if known != seen and seen is not None:
+                return
+
+
+wait.written = None
+
+
 def serve(config):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     collector, sender, before = Collector(config), Sender(config), None
@@ -841,7 +1116,7 @@ def serve(config):
         sender.send(report)
         now, seen = time.time(), looks(report)
         regular = every - (now - shift) % every
-        time.sleep(min(again, regular) if before is not None and seen != before else regular)
+        wait(min(again, regular) if before is not None and seen != before else regular, {name: state['lines'] for name, state in report['states'].items()})
         before = seen
 
 
