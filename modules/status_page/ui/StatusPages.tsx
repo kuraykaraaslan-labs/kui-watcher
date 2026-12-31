@@ -1,7 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertBanner, Badge, Button, Card, ConfirmDialog, DataTable, Input, Toggle, type TableColumn } from '@kuraykaraaslan/kui-react/ui';
+import { AlertBanner, Badge, Button, Card, ConfirmDialog, DataTable, DescriptionList, Input, Toggle, type TableColumn } from '@kuraykaraaslan/kui-react/ui';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { axiosInstance, errorMessage } from '@/libs/axios';
@@ -16,6 +16,9 @@ const COLUMNS: TableColumn<StatusPageRow>[] = [
   { key: 'isPublished', header: 'State', render: ({ isPublished: isOpen }) => <Badge variant={isOpen ? 'success' : 'neutral'} dot>{isOpen ? 'Anybody can read it' : 'Not published'}</Badge> },
   { key: 'items', header: 'Shows', render: ({ items }) => items.map(({ label }) => label).join(', ') },
 ];
+
+/** In Markdown, and a click on it opens the page. */
+const badgeText = (slug: string, label: string): string => `[![${label.replace(/[[\]\\\s]+/g, ' ').trim()}](${window.location.origin}/api/badge/${slug}/${encodeURIComponent(label).replace(/[()]/g, (letter) => `%${letter.charCodeAt(0).toString(16)}`)})](${window.location.origin}/status/${slug})`;
 
 function StatusPageEditor({ page, watches, onDone }: { page: StatusPageRow | null; watches: WatchListRow[]; onDone: () => void }) {
   const [failure, setFailure] = useState<string | null>(null);
@@ -66,6 +69,7 @@ export function StatusPages() {
   const { data, error, reload } = useApi<{ items: StatusPageRow[] }>('/status-pages');
   const { data: watches } = useApi<{ items: WatchListRow[] }>('/watches');
   const [edited, setEdited] = useState<StatusPageRow | 'NEW' | null>(null);
+  const [badges, setBadges] = useState<StatusPageRow | null>(null);
   const [removed, setRemoved] = useState<StatusPageRow | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   if (!data || !watches) return <LoadState error={error} />;
@@ -81,9 +85,14 @@ export function StatusPages() {
       <Card title="Status pages" subtitle="For the people who use your sites. They need no account.">
         <DataTable<StatusPageRow>
           mode="static" searchable={false} columns={COLUMNS} rows={data.items} caption="Status pages" rowId={({ statusPageId }) => statusPageId} emptyMessage="None" rowActionsLabel={({ title }) => `Actions for ${title}`}
-          rowActions={[{ id: 'change', label: 'Change', onClick: (row) => setEdited(row) }, { id: 'delete', label: 'Delete', destructive: true, onClick: (row) => setRemoved(row) }]}
+          rowActions={[{ id: 'badges', label: 'Badges', onClick: (row) => setBadges(row) }, { id: 'change', label: 'Change', onClick: (row) => setEdited(row) }, { id: 'delete', label: 'Delete', destructive: true, onClick: (row) => setRemoved(row) }]}
         />
       </Card>
+      {badges && (
+        <Card title={`Badges of "${badges.title}"`} subtitle={badges.isPublished ? 'For a README: the uptime of the last 90 days, or that it is down' : 'They work once the page is published'}>
+          <DescriptionList columns={1} layout="stacked" items={badges.items.map(({ label }) => { const text = badgeText(badges.slug, label); return { label, value: <code className="text-xs break-all">{text}</code>, copyValue: text }; })} />
+        </Card>
+      )}
       <ConfirmDialog open={removed !== null} title="Delete status page" tone="danger" confirmLabel="Delete" message={`"${removed?.title ?? ''}" is gone for everybody at once.`} onCancel={() => setRemoved(null)} onConfirm={() => void remove()} />
     </div>
   );

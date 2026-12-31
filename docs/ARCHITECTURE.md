@@ -94,6 +94,7 @@ kui-deployer. No Redis: a few hundred watches are a small table with an index, a
   next one. All of them but e-mail go through the fetcher.
 - **One cause, one message.** Watches can depend on another one (all sites of a server on that server). If five fail
   together, one message names five.
+- **During a deployment** nobody is told. kui-deployer says what it is deploying; if the site stays down, the message names the deployment.
 - The reason is stored at the first failure: name not found, refused, timeout and in which step, certificate, status, text
   missing; with the status, headers and the first 2 KB of the answer.
 
@@ -160,7 +161,7 @@ who confirms it. Later a difference is either "that was me", which makes it the 
   status page, addresses and findings never in a mail in full, and an audit log of who looked at what under Security.
 - Ports are only scanned on hosts that the owner entered and that have proven by their agent that they belong to them.
 - Sign-in through the owner's single sign-on. Every page and every route needs it, except health, heartbeats and a
-  published status page.
+  published status page with its badges. A program shows a key instead: it reaches only a listed part of the API, and one that only reads changes nothing.
 
 ## 9. Data
 
@@ -176,6 +177,7 @@ who confirms it. Later a difference is either "that was me", which makes it the 
 | `host`, `host_report` | Servers with the hash of their token; their reports | Until deleted; 14 days, then by hour 90 days, by day always |
 | `agreed_state` | What was confirmed, by whom and when, with all earlier versions | Always |
 | `event` | Logins, restarts, deployments, changes | 1 year |
+| `api_key`, `deployer` | Keys for programs as their hash; a connected kui-deployer with its last answer | Until deleted |
 | `channel`, `delivery` | Ways to tell somebody, and whether it arrived | Deliveries 90 days |
 
 100 watches every minute are 144,000 small rows a day, about 2 million in 14 days. A host adds one row a minute with all its

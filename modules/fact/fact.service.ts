@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import type { EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { decryptSecret, encryptSecret, hashToken, randomToken } from '@/libs/crypto';
 import { serverEnv } from '@/libs/env.server';
@@ -8,7 +9,6 @@ import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import HistoryService from '@/modules/history/history.service';
 import IncidentService from '@/modules/incident/incident.service';
 import { HTTP } from '@/modules/page/page.decide';
-import { Site } from '@/modules/site/entities/Site';
 import { Watch } from '@/modules/watch/entities/Watch';
 import WatchMessages, { REASONS } from '@/modules/watch/watch.messages';
 import { firstRegular } from '@/modules/watch/watch.schedule';
@@ -41,21 +41,23 @@ export default class FactService {
   }
 
   static async add(input: FactWatchInput, userId: string, now = new Date()): Promise<string> {
+    return (await systemDataSource()).transaction(async (manager) => {
+      const watchId = await this.insert(manager, input, now);
+      await WatchService.record(manager, userId, 'WATCH_ADDED', input.name, shownAs(input.watchKind, settingsOf(input)));
+      return watchId;
+    });
+  }
+
+  /** Inside the transaction of the caller. `secret`: of a job that calls already. */
+  static async insert(manager: EntityManager, input: FactWatchInput, now = new Date(), secret = randomToken()): Promise<string> {
     const watchId = randomUUID();
     const [rhythm, fact] = [rhythmOf(input), settingsOf(input)];
     const isJob = input.watchKind === 'HEARTBEAT';
-    const secret = randomToken();
-    const siteName = input.siteName || fact.host;
-    const url = shownAs(input.watchKind, fact);
-    await (await systemDataSource()).transaction(async (manager) => {
-      await manager.createQueryBuilder().insert().into(Site).values({ name: siteName, tags: [] }).orIgnore().execute();
-      const { siteId } = await manager.findOneByOrFail(Site, { name: siteName });
-      await manager.insert(Watch, {
-        watchId, siteId, name: input.name, watchKind: input.watchKind, url, host: isJob ? watchId : fact.host, settings: HTTP, fact, ...rhythm, dependsOnId: input.dependsOnId, channelIds: input.channelIds,
-        ...(isJob ? { beatHash: hashToken(secret), beatSecret: encryptSecret(secret, contextOf(watchId)), factMemory: FactMemorySchema.parse({ since: now.toISOString() }) } : {}),
-        nextCheckAt: now, plannedAt: firstRegular(rhythm, watchId, now), stateSince: now,
-      });
-      await WatchService.record(manager, userId, 'WATCH_ADDED', input.name, url);
+    const siteId = await WatchService.siteFor(manager, input.siteName || fact.host);
+    await manager.insert(Watch, {
+      watchId, siteId, name: input.name, watchKind: input.watchKind, url: shownAs(input.watchKind, fact), host: isJob ? watchId : fact.host, settings: HTTP, fact, ...rhythm, dependsOnId: input.dependsOnId, channelIds: input.channelIds,
+      ...(isJob ? { beatHash: hashToken(secret), beatSecret: encryptSecret(secret, contextOf(watchId)), factMemory: FactMemorySchema.parse({ since: now.toISOString() }) } : {}),
+      nextCheckAt: now, plannedAt: firstRegular(rhythm, watchId, now), stateSince: now,
     });
     return watchId;
   }
@@ -84,7 +86,10 @@ export default class FactService {
   static async beatAddress(watchId: string): Promise<string> {
     const watch = await (await systemRepository(Watch)).findOneBy({ watchId });
     if (!watch?.beatSecret) throw new AppError(WatchMessages.NOT_FOUND, 404);
-    return `${serverEnv().PANEL_URL.replace(/\/$/, '')}/api/beat/${decryptSecret(watch.beatSecret, contextOf(watchId))}`;
+    return `${serverEnv().PANEL_URL.replace(/\/$/, '')}/api/beat/${this.beatSecretOf(watch)}`;
+  }
+  static beatSecretOf({ watchId, beatSecret }: Pick<Watch, 'watchId' | 'beatSecret'>): string | null {
+    return beatSecret && decryptSecret(beatSecret, contextOf(watchId));
   }
 
   /** A job called. The worker looks at it within a second. */

@@ -12,6 +12,8 @@ export const StatusPageDTO = z.object({
 export type StatusPageForm = z.input<typeof StatusPageDTO>;
 export type StatusPageInput = z.output<typeof StatusPageDTO>;
 export const StatusPageParamsDTO = z.object({ statusPageId: z.uuid() });
+/** The name is the one on the page, so a badge stays right when the order there changes. */
+export const BadgeParamsDTO = z.object({ slug: z.string().regex(/^[a-z0-9-]{1,60}$/), label: z.string().min(1).max(80) });
 export type StatusPageRow = StatusPageInput & { statusPageId: string };
 
 /** All that ever leaves for a stranger. Whoever adds a field here publishes it. */

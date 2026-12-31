@@ -1,9 +1,10 @@
 import type { DeliveryKind, Message } from '@/modules/channel/channel.types';
+import type { Deployment } from '@/modules/deployer/deployer.types';
 import { REASONS } from '@/modules/watch/watch.messages';
 import type { CheckReason } from '@/modules/watch/watch.types';
 
 type Failed = { siteName: string; watchName: string; url: string; downSince: Date; upSince: Date | null; reason: CheckReason | null; detail: string | null };
-type About = { incidentId: string; openedAt: Date; closedAt: Date | null; watches: Failed[]; link: string; timeZone: string };
+type About = { incidentId: string; openedAt: Date; closedAt: Date | null; watches: Failed[]; link: string; timeZone: string; deployment: Deployment | null };
 
 const MOST = 20;
 /** What stands behind "?" may be a key, and mails are read in many places. */
@@ -18,13 +19,27 @@ export function duration(from: Date, to: Date): string {
   return first < 0 ? '0 s' : units.slice(first, first + 2).filter(([count]) => count > 0).map(([count, unit]) => `${count} ${unit}`).join(' ');
 }
 
+/** "Deployment 41 of shop (abc1234, Fix the cart)". The words come from the other program. */
+export const deploymentName = ({ project, number, commit, message: words }: Deployment): string => {
+  const what = [commit?.slice(0, 7), words].filter(Boolean).join(', ');
+  return `Deployment ${number} of ${project}${what && ` (${what})`}`;
+};
+function deploymentLine({ deployment, openedAt, timeZone }: About): string {
+  if (!deployment) return '';
+  const { status, startedAt, finishedAt } = deployment;
+  const end = finishedAt && new Date(finishedAt);
+  const when = !end ? `running since ${clock(new Date(startedAt), timeZone)}` : `${status === 'FAILED' ? 'failed' : 'finished'} ${end > openedAt ? 'after' : `${duration(end, openedAt)} before`} the first failure`;
+  return `${deploymentName(deployment)}, ${when}.`;
+}
+
 function subjectOf(watches: Failed[], what: string): string {
   const sites = [...new Set(watches.map(({ siteName }) => oneLine(siteName)))];
   return sites.length === 1 ? `${sites[0]} ${what.replace('#', 'is')}` : `${sites.length} sites ${what.replace('#', 'are')}: ${sites.slice(0, 3).join(', ')}${sites.length > 3 ? ` and ${sites.length - 3} more` : ''}`;
 }
 
-const dataOf = ({ incidentId, openedAt, closedAt, watches, link }: About): Record<string, unknown> => ({
+const dataOf = ({ incidentId, openedAt, closedAt, watches, link, deployment }: About): Record<string, unknown> => ({
   incident: { id: incidentId, openedAt, closedAt, url: link },
+  deployment,
   watches: watches.map(({ siteName, watchName, url, downSince, upSince, reason, detail }) => ({ site: siteName, watch: watchName, url: plainUrl(url), downSince, upSince, reason, detail })),
 });
 const message = (kind: DeliveryKind, subject: string, parts: string[], data: Record<string, unknown>): Message => ({ kind, subject, text: `${parts.filter(Boolean).join('\n\n')}\n`, data });
@@ -36,7 +51,7 @@ const listOf = (watches: Failed[]): string => [
 
 const IncidentMessages = {
   NOT_FOUND: 'This incident no longer exists.',
-  down: (about: About): Message => message('DOWN', subjectOf(about.watches, '# down'), [`Since ${clock(about.openedAt, about.timeZone)}:`, listOf(about.watches), `Incident: ${about.link}`], dataOf(about)),
+  down: (about: About): Message => message('DOWN', subjectOf(about.watches, '# down'), [`Since ${clock(about.openedAt, about.timeZone)}:`, listOf(about.watches), deploymentLine(about), `Incident: ${about.link}`], dataOf(about)),
   reminder: (about: About, now: Date): Message => {
     const still = about.watches.filter(({ upSince }) => upSince === null);
     return message('REMINDER', subjectOf(still, `# still down after ${duration(about.openedAt, now)}`), [listOf(still), 'To stop these reminders, press "I know" in the panel.', `Incident: ${about.link}`], dataOf({ ...about, watches: still }));

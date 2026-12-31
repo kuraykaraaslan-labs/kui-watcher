@@ -2,8 +2,9 @@ import 'server-only';
 import type { NextRequest, NextResponse } from 'next/server';
 import { AppError } from '@/libs/app-error';
 import { serverEnv } from '@/libs/env.server';
+import ApiKeyService from '@/modules/api_key/api_key.service';
 import AuthMessages from '@/modules/auth/auth.messages';
-import type { SafeUser } from '@/modules/user/user.types';
+import { SafeUserSchema, type SafeUser } from '@/modules/user/user.types';
 import UserSessionService, { ACCESS_TOKEN_SECONDS, REFRESH_TOKEN_SECONDS, type TokenPair } from './user_session.service';
 import type { SafeUserSession } from './user_session.types';
 
@@ -13,11 +14,19 @@ export default class UserSessionNextService {
     return UserSessionService.authenticate(request.cookies.get('accessToken')?.value);
   }
 
-  /** 401 without a session, 403 for an account that is not ADMIN. */
-  static async authenticateAdminByRequest(request: NextRequest): Promise<{ user: SafeUser; session: SafeUserSession }> {
+  /**
+   * 401 without a session, 403 for an account that is not ADMIN. A program shows a key in place of a session; with a key
+   * the cookies do not count, so that a request is never allowed more than its key.
+   */
+  static async authenticateAdminByRequest(request: NextRequest): Promise<{ user: SafeUser; session: Pick<SafeUserSession, 'userId' | 'userSessionId'>; isKey: boolean }> {
+    const header = request.headers.get('authorization');
+    if (header !== null) {
+      const { user, userId, apiKeyId } = await ApiKeyService.authenticate(header, request.method, request.nextUrl.pathname);
+      return { user: SafeUserSchema.parse(user), session: { userId, userSessionId: apiKeyId }, isKey: true };
+    }
     const auth = await this.authenticateUserByRequest(request);
     if (auth.user.userRole !== 'ADMIN') throw new AppError(AuthMessages.FORBIDDEN, 403);
-    return auth;
+    return { ...auth, isKey: false };
   }
 
   static readTokens(request: NextRequest): Partial<TokenPair> {

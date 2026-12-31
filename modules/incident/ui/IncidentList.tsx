@@ -8,9 +8,10 @@ import { REASONS } from '@/modules/watch/watch.messages';
 import { duration } from '../incident.messages';
 import type { IncidentRow } from '../incident.types';
 
-export function IncidentBadge({ incident: { closedAt, acknowledgedAt, announcedAt, plannedUntil } }: { incident: IncidentRow }) {
+export function IncidentBadge({ incident: { closedAt, acknowledgedAt, announcedAt, plannedUntil, deployment } }: { incident: IncidentRow }) {
   if (closedAt) return <Badge variant="success" dot>Over</Badge>;
   if (!announcedAt && plannedUntil) return <Badge variant="info" dot>During maintenance</Badge>;
+  if (!announcedAt && deployment) return <Badge variant="info" dot>During a deployment</Badge>;
   return acknowledgedAt ? <Badge variant="warning" dot>Known</Badge> : <Badge variant="error" dot>Open</Badge>;
 }
 

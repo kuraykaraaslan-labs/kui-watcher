@@ -1,4 +1,5 @@
 import { Column, Entity, Index, OneToMany, PrimaryGeneratedColumn, type Relation } from 'typeorm';
+import type { Deployment } from '@/modules/deployer/deployer.types';
 import { IncidentWatch } from './IncidentWatch';
 
 /** From the first failure to the recovery of everything that failed together. */
@@ -34,6 +35,10 @@ export class Incident {
 
   @Column({ type: 'varchar', nullable: true })
   acknowledgedBy: string | null;
+
+  /** What was being deployed when it failed, or just before. */
+  @Column({ type: 'jsonb', nullable: true })
+  deployment: Deployment | null;
 
   @Column({ type: 'varchar', default: '' })
   note: string;

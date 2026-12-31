@@ -14,3 +14,7 @@
 - [ ] After a restart of the server everything returns by itself.
 - [ ] The watcher is stopped: a message from the third machine arrives.
 - [ ] It ran for a week without a false alert.
+
+**Notes**
+- The installer, its instructions and the test of the backup are written but not in the repository yet: they are being tried in a
+  test machine first. A script that runs as root on a server is published only after it has worked once from beginning to end.

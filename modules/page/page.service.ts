@@ -1,6 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { serverEnv } from '@/libs/env.server';
 import { logger } from '@/libs/logger';
@@ -8,7 +9,6 @@ import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { fetchThroughFetcher, isBrowserAlive, openInBrowser } from '@/modules/fetcher/fetcher.client';
 import { selectorProblem } from '@/modules/fetcher/fetcher.read';
 import type { FetchAnswer, FetchOrder } from '@/modules/fetcher/fetcher.types';
-import { Site } from '@/modules/site/entities/Site';
 import { Watch } from '@/modules/watch/entities/Watch';
 import WatchMessages, { REASONS } from '@/modules/watch/watch.messages';
 import { firstRegular } from '@/modules/watch/watch.schedule';
@@ -87,17 +87,19 @@ export default class PageService {
   }
 
   static async add(input: PageWatchInput, userId: string): Promise<string> {
-    refuseSelectors(input);
-    const watchId = randomUUID();
-    const now = new Date();
-    const rhythm = rhythmOf(input);
-    const name = input.siteName || new URL(input.url).host;
-    await (await systemDataSource()).transaction(async (manager) => {
-      await manager.createQueryBuilder().insert().into(Site).values({ name, tags: [] }).orIgnore().execute();
-      const { siteId } = await manager.findOneByOrFail(Site, { name });
-      await manager.insert(Watch, { watchId, siteId, name: input.name, watchKind: 'PAGE', url: input.url, host: new URL(input.url).hostname, settings: HTTP, page: settingsOf(input), ...rhythm, channelIds: input.channelIds, nextCheckAt: now, plannedAt: firstRegular(rhythm, watchId, now), stateSince: now });
+    return (await systemDataSource()).transaction(async (manager) => {
+      const watchId = await this.insert(manager, input);
       await WatchService.record(manager, userId, 'WATCH_ADDED', input.name, input.url);
+      return watchId;
     });
+  }
+
+  /** Inside the transaction of the caller. */
+  static async insert(manager: EntityManager, input: PageWatchInput, now = new Date()): Promise<string> {
+    refuseSelectors(input);
+    const [watchId, rhythm] = [randomUUID(), rhythmOf(input)];
+    const siteId = await WatchService.siteFor(manager, input.siteName || new URL(input.url).host);
+    await manager.insert(Watch, { watchId, siteId, name: input.name, watchKind: 'PAGE', url: input.url, host: new URL(input.url).hostname, settings: HTTP, page: settingsOf(input), ...rhythm, channelIds: input.channelIds, nextCheckAt: now, plannedAt: firstRegular(rhythm, watchId, now), stateSince: now });
     return watchId;
   }
 

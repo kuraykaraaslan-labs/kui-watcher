@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SafeDeliverySchema, type DeliveryRow } from '@/modules/channel/channel.types';
+import { DeploymentSchema } from '@/modules/deployer/deployer.types';
 import { CheckReasonEnum } from '@/modules/watch/watch.types';
 
 export const SafeIncidentSchema = z.object({
@@ -10,6 +11,7 @@ export const SafeIncidentSchema = z.object({
   plannedUntil: z.date().nullable(),
   acknowledgedAt: z.date().nullable(),
   acknowledgedBy: z.string().nullable(),
+  deployment: DeploymentSchema.nullable(),
   note: z.string(),
   watches: z.array(z.object({
     incidentWatchId: z.uuid(), watchId: z.uuid().nullable(), siteName: z.string(), watchName: z.string(), url: z.string(),

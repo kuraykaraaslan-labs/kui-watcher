@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import type { EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
@@ -9,7 +10,6 @@ import type { FetchAnswer, FetchOrder } from '@/modules/fetcher/fetcher.types';
 import { HTTP } from '@/modules/page/page.decide';
 import PageMessages from '@/modules/page/page.messages';
 import { Robots } from '@/modules/page/page.robots';
-import { Site } from '@/modules/site/entities/Site';
 import { Watch } from '@/modules/watch/entities/Watch';
 import { tidyUrl } from '@/modules/watch/watch.dto';
 import WatchMessages, { REASONS } from '@/modules/watch/watch.messages';
@@ -72,18 +72,21 @@ export default class SourceService {
   }
 
   static async add(input: SourceWatchInput, userId: string): Promise<string> {
+    return (await systemDataSource()).transaction(async (manager) => {
+      const watchId = await this.insert(manager, input);
+      await WatchService.record(manager, userId, 'WATCH_ADDED', input.name, urlOf(input, settingsOf(input)));
+      return watchId;
+    });
+  }
+
+  /** Inside the transaction of the caller. */
+  static async insert(manager: EntityManager, input: SourceWatchInput, now = new Date()): Promise<string> {
     refuseSelector(input.selector);
     const watchId = randomUUID();
-    const now = new Date();
     const [rhythm, source] = [rhythmOf(input), settingsOf(input)];
     const url = urlOf(input, source);
-    const siteName = input.siteName || source.project || new URL(url).host;
-    await (await systemDataSource()).transaction(async (manager) => {
-      await manager.createQueryBuilder().insert().into(Site).values({ name: siteName, tags: [] }).orIgnore().execute();
-      const { siteId } = await manager.findOneByOrFail(Site, { name: siteName });
-      await manager.insert(Watch, { watchId, siteId, name: input.name, watchKind: input.watchKind, url, host: new URL(url).hostname, settings: HTTP, source, ...rhythm, channelIds: input.channelIds, nextCheckAt: now, plannedAt: firstRegular(rhythm, watchId, now), stateSince: now });
-      await WatchService.record(manager, userId, 'WATCH_ADDED', input.name, url);
-    });
+    const siteId = await WatchService.siteFor(manager, input.siteName || source.project || new URL(url).host);
+    await manager.insert(Watch, { watchId, siteId, name: input.name, watchKind: input.watchKind, url, host: new URL(url).hostname, settings: HTTP, source, ...rhythm, channelIds: input.channelIds, nextCheckAt: now, plannedAt: firstRegular(rhythm, watchId, now), stateSince: now });
     return watchId;
   }
 

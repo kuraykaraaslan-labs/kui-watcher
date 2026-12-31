@@ -9,14 +9,14 @@ only when every line under "Done when" has been checked for real.
 | 1 | [Foundation](01-foundation.md) | You can sign in to an empty panel | - | Built, 31 December 2026 |
 | 2 | [Schedule and uptime](02-schedule-and-uptime.md) | Sites are checked, each at its own interval | 1 | Built, 31 December 2026; the run of a full day is not over |
 | 3 | [Incidents and alerts](03-incidents-and-alerts.md) | One message when it fails, one when it is back | 2 | Built, 31 December 2026; real messages through Telegram, Slack, WhatsApp and calls wait for the accounts |
-| 4 | [Installation](04-installation.md) | It runs outside, and somebody watches the watcher | 3 | Planned |
+| 4 | [Installation](04-installation.md) | It runs outside, and somebody watches the watcher | 3 | Being tried in a test machine |
 | 5 | [Changes in pages](05-changes-in-pages.md) | You see what changed on a page of others | 0, 2, 3 | Built, 31 December 2026; the week with real pages waits for phase 0 |
 | 6 | [Feeds, values and versions](06-feeds-values-versions.md) | New entries, prices, releases | 5 | Built, 31 December 2026; a real change of a real site for each kind is still awaited |
 | 7 | [Pages that need a browser](07-browser.md) | Pages built by JavaScript can be followed | 5 | Built, 31 December 2026; not yet tried on a server, nor for a week |
 | 8 | [Certificates, names and jobs](08-certificates-names-jobs.md) | Warnings before something ends, and about what did not happen | 3 | Built, 31 December 2026 |
 | 9 | [A second place](09-second-place.md) | "Down" is said only when two places agree | 4 | Built, 31 December 2026; not yet tried on a server |
 | 10 | [History and status page](10-history-and-status-page.md) | Uptime over months; a page to share | 3 | Built, 31 December 2026 |
-| 11 | [Connections](11-connections.md) | kui-deployer, webhooks and an API | 4 | Planned |
+| 11 | [Connections](11-connections.md) | kui-deployer, webhooks and an API | 4 | Built, 31 December 2026; kui-deployer itself does not answer yet |
 | 12 | [Server health](12-server-health.md) | A small agent tells how each server and its services are | 4 | Planned |
 | 13 | [Firewall and network](13-firewall-and-network.md) | Open is what should be open, and nothing else | 5, 12 | Planned |
 | 14 | [Security events](14-security-events.md) | Logins, keys and important files are watched | 12, 13 | Planned |

@@ -9,6 +9,7 @@ import type { DeliveryKind, DeliveryRow } from '@/modules/channel/channel.types'
 import { LoadState } from '@/modules/common/ui/LoadState';
 import { Time } from '@/modules/common/ui/Time';
 import { REASONS } from '@/modules/watch/watch.messages';
+import { deploymentName } from '../incident.messages';
 import type { IncidentDetailsRow } from '../incident.types';
 import { IncidentBadge, lengthOf, titleOf } from './IncidentList';
 
@@ -41,7 +42,7 @@ export function IncidentDetail({ incidentId }: { incidentId: string }) {
   const { data: incident, error, reload } = useApi<IncidentDetailsRow>(`/incidents/${encodeURIComponent(incidentId)}`, REFRESH_MS);
   const [failure, setFailure] = useState<string | null>(null);
   if (!incident) return <LoadState error={error} />;
-  const { watches, deliveries, closedAt, acknowledgedAt, acknowledgedBy, announcedAt, plannedUntil } = incident;
+  const { watches, deliveries, deployment, closedAt, acknowledgedAt, acknowledgedBy, announcedAt, plannedUntil } = incident;
   const acknowledge = (isAcknowledged: boolean): void => {
     setFailure(null);
     axiosInstance.patch(`/incidents/${incidentId}`, { isAcknowledged }).then(reload, (problem: unknown) => setFailure(errorMessage(problem)));
@@ -51,6 +52,7 @@ export function IncidentDetail({ incidentId }: { incidentId: string }) {
       <PageHeader title={titleOf(incident)} subtitle={closedAt ? `Was down for ${lengthOf(incident)}` : `Down for ${lengthOf(incident)}`} badge={<IncidentBadge incident={incident} />} />
       {failure && <AlertBanner variant="error" message={failure} />}
       {!closedAt && !announcedAt && plannedUntil && <AlertBanner variant="info" message={`Planned maintenance is going on. Nobody is told before ${new Date(plannedUntil).toLocaleString('en-GB')}.`} />}
+      {deployment && <AlertBanner variant="info" title={deployment.finishedAt ? 'Just before' : 'Being deployed'} message={`${deploymentName(deployment)}. ${!closedAt && !announcedAt ? 'Nobody is told while it is being deployed.' : ''}`.trim()} />}
       {announcedAt && deliveries.length === 0 && <AlertBanner variant="warning" title="Nobody was told" message="No channel is meant for these sites. Add one under Settings." />}
       {!closedAt && (
         <div className="flex flex-wrap items-center gap-3">

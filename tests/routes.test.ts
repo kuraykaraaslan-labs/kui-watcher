@@ -3,7 +3,9 @@ import { globSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 const OPEN = ['app/api/auth/logout/route.ts', 'app/api/auth/refresh/route.ts',
-  'app/api/auth/sso/route.ts', 'app/api/auth/sso/callback/route.ts', 'app/api/auth/sso/logout/route.ts'];
+  'app/api/auth/sso/route.ts', 'app/api/auth/sso/callback/route.ts', 'app/api/auth/sso/logout/route.ts',
+  // Shows only what a published status page shows.
+  'app/api/badge/[slug]/[label]/route.ts'];
 
 // A job calls these without a session: the address itself is the secret.
 const CALLS = ['app/api/beat/[secret]/route.ts', 'app/api/beat/[secret]/[event]/route.ts'];

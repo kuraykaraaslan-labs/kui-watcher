@@ -9,6 +9,7 @@ import ChannelService from '@/modules/channel/channel.service';
 import type { Message } from '@/modules/channel/channel.types';
 import { Channel } from '@/modules/channel/entities/Channel';
 import { Delivery } from '@/modules/channel/entities/Delivery';
+import DeployerService from '@/modules/deployer/deployer.service';
 import MaintenanceService from '@/modules/maintenance/maintenance.service';
 import { Site } from '@/modules/site/entities/Site';
 import { User } from '@/modules/user/entities/User';
@@ -25,6 +26,8 @@ const HOLD_MS = 4_000;
 const MOST_HOLD_MS = 12_000;
 /** ... and so long for one on the same server. If the server hangs, that one is asked when the first one gave up, and is a whole timeout behind it. */
 const MOST_HOLD_SAME_SERVER_MS = 30_000;
+/** So long for the word of kui-deployer whether the site is being deployed. */
+const MOST_ASKING_MS = 15_000;
 const LOCK = 7_340_312;
 /** Dependencies can form a chain; a ring is refused when it is entered. */
 const MOST_PARENTS = 10;
@@ -140,11 +143,23 @@ export default class IncidentService {
   }
 
   private static async announce(manager: EntityManager, incident: Incident, now: Date): Promise<void> {
-    if (incident.notifyAt > now) return;
+    if (await this.isDeploying(manager, incident, now) || incident.notifyAt > now) return;
     if (!incident.plannedUntil && await this.isWorthWaiting(manager, incident, now.getTime() - incident.confirmedAt.getTime())) return;
     await manager.update(Incident, { incidentId: incident.incidentId }, { announcedAt: now });
     const channels = (await ChannelService.forWatches(manager, incident.watches.flatMap(({ watchId }) => watchId ?? []))).map(({ channel }) => channel);
     await ChannelService.queue(manager, channels, IncidentMessages.down(this.about(incident)), incident.incidentId, now);
+  }
+
+  /** While everything that is down is being deployed, nobody is told. */
+  private static async isDeploying(manager: EntityManager, incident: Incident, now: Date): Promise<boolean> {
+    const { incidentId, watches, openedAt, confirmedAt } = incident;
+    const down = watches.flatMap(({ watchId, upSince }) => (watchId && !upSince ? [watchId] : []));
+    const { deployment, isBusy, isAsked } = await DeployerService.around(manager, down, openedAt, confirmedAt, now);
+    if (deployment && (deployment.project !== incident.deployment?.project || deployment.number !== incident.deployment.number || deployment.status !== incident.deployment.status)) {
+      incident.deployment = deployment;
+      await manager.update(Incident, { incidentId }, { deployment });
+    }
+    return isBusy || (!isAsked && now.getTime() - confirmedAt.getTime() < MOST_ASKING_MS);
   }
 
   private static async isWorthWaiting(manager: EntityManager, { watches }: Incident, heldMs: number): Promise<boolean> {

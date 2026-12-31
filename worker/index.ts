@@ -5,6 +5,7 @@ import { systemDataSource } from '@/libs/typeorm';
 import { isBrowserAlive, isFetcherAlive } from '@/modules/fetcher/fetcher.client';
 import { DeliveryKeeper } from '@/modules/channel/delivery.keeper';
 import CheckService from '@/modules/check/check.service';
+import DeployerService from '@/modules/deployer/deployer.service';
 import { tellMonth } from '@/modules/history/history.monthly';
 import HistoryService from '@/modules/history/history.service';
 import IncidentService from '@/modules/incident/incident.service';
@@ -52,6 +53,7 @@ async function main(): Promise<void> {
     repeat('The heartbeat', BEAT_EVERY_MS, beat, shutdown.signal),
     repeat('The checks', CHECK_EVERY_MS, () => keeper.round(), shutdown.signal),
     repeat('The incidents', TELL_EVERY_MS, () => IncidentService.round(), shutdown.signal),
+    repeat('The deployments', TELL_EVERY_MS, () => DeployerService.round(), shutdown.signal),
     repeat('The messages', TELL_EVERY_MS, () => deliveries.round(), shutdown.signal),
     repeat('The other places', PLACES_EVERY_MS, () => PlaceService.round(new Date(), Date.now() - startedAt > SETTLED_MS), shutdown.signal),
     repeat('The collected messages', COLLECT_EVERY_MS, async () => { await tellCollected(); await tellMonth(); }, shutdown.signal),

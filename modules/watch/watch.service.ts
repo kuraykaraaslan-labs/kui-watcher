@@ -10,6 +10,7 @@ import { fetchThroughFetcher } from '@/modules/fetcher/fetcher.client';
 import type { FetchAnswer, FetchOrder } from '@/modules/fetcher/fetcher.types';
 import HistoryService from '@/modules/history/history.service';
 import IncidentService from '@/modules/incident/incident.service';
+import { Site } from '@/modules/site/entities/Site';
 import { Watch } from './entities/Watch';
 import { judge, wantedTexts, type Verdict } from './watch.decide';
 import type { WatchSettingsInput } from './watch.dto';
@@ -153,6 +154,12 @@ export default class WatchService {
       if (!watch) throw new AppError(WatchMessages.NOT_FOUND, 404);
       await work(watch, manager);
     });
+  }
+
+  /** The site with this name; a new one if there is none. */
+  static async siteFor(manager: EntityManager, name: string, tags: string[] = []): Promise<string> {
+    await manager.createQueryBuilder().insert().into(Site).values({ name, tags }).orIgnore().execute();
+    return (await manager.findOneByOrFail(Site, { name })).siteId;
   }
 
   static async refuseRing(manager: EntityManager, watchId: string, dependsOnId: string | null): Promise<void> {

@@ -2,6 +2,7 @@ import 'server-only';
 import 'reflect-metadata';
 import { DataSource, type EntityTarget, type ObjectLiteral, type Repository } from 'typeorm';
 import { serverEnv } from '@/libs/env.server';
+import { ApiKey } from '@/modules/api_key/entities/ApiKey';
 import { AuditLog } from '@/modules/audit_log/entities/AuditLog';
 import { Channel } from '@/modules/channel/entities/Channel';
 import { Delivery } from '@/modules/channel/entities/Delivery';
@@ -9,6 +10,7 @@ import { Check } from '@/modules/check/entities/Check';
 import { CheckDay } from '@/modules/history/entities/CheckDay';
 import { CheckHour } from '@/modules/history/entities/CheckHour';
 import { WatchSpan } from '@/modules/history/entities/WatchSpan';
+import { Deployer } from '@/modules/deployer/entities/Deployer';
 import { Incident } from '@/modules/incident/entities/Incident';
 import { IncidentWatch } from '@/modules/incident/entities/IncidentWatch';
 import { Maintenance } from '@/modules/maintenance/entities/Maintenance';
@@ -27,7 +29,7 @@ import { User } from '@/modules/user/entities/User';
 import { UserSession } from '@/modules/user_session/entities/UserSession';
 import { Watch } from '@/modules/watch/entities/Watch';
 
-const ENTITIES = [User, UserSession, SsoRole, SsoAttempt, AuditLog, ProcessHeartbeat, Site, Watch, Check, Incident, IncidentWatch, Channel, Delivery, Maintenance, PageSnapshot, Place, PlaceCheck, PageChange, WatchValue, WatchSpan, CheckHour, CheckDay, StatusPage, StatusItem];
+const ENTITIES = [User, UserSession, SsoRole, SsoAttempt, AuditLog, ProcessHeartbeat, Site, Watch, Check, Incident, IncidentWatch, Channel, Delivery, Maintenance, PageSnapshot, Place, PlaceCheck, PageChange, WatchValue, WatchSpan, CheckHour, CheckDay, StatusPage, StatusItem, ApiKey, Deployer];
 
 export function createSystemDataSource(migrations: string[] = []): DataSource {
   // With equal names TypeORM fails only on some writes, with a misleading message. Better to stop at the first query.
