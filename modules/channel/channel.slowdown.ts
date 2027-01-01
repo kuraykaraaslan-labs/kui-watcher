@@ -24,7 +24,7 @@ export function nextAt(sentAt: Date[], isUrgent: boolean, now: Date): Date {
 export const sitesIn = ({ data }: Pick<Message, 'data'>): string[] => (Array.isArray(data.watches) ? (data.watches as { site: string }[]).map(({ site }) => site) : []);
 
 const SERIOUS = ['DOWN', 'REMINDER', 'ATTENTION'] as const;
-const isSerious = ({ kind }: Message): boolean => (SERIOUS as readonly string[]).includes(kind);
+export const isSerious = ({ kind }: Pick<Message, 'kind'>): boolean => (SERIOUS as readonly string[]).includes(kind);
 
 /**
  * What matters stands first and with all its headings, because some channels cut the end off, and changes of a page must not push out that a port is open.

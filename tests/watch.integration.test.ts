@@ -4,8 +4,10 @@ import CheckService from '@/modules/check/check.service';
 import { Check } from '@/modules/check/entities/Check';
 import SiteService from '@/modules/site/site.service';
 import { AddSitesDTO } from '@/modules/site/site.dto';
+import { WatchSpan } from '@/modules/history/entities/WatchSpan';
 import { Watch } from '@/modules/watch/entities/Watch';
 import { WatchSettingsDTO } from '@/modules/watch/watch.dto';
+import { WatchKeeper } from '@/modules/watch/watch.keeper';
 import WatchService from '@/modules/watch/watch.service';
 import { createAdmin } from './user';
 import { add, checksOf, serve, startFetcher, startWorker, watchOf } from './world';
@@ -99,6 +101,32 @@ it('missed checks are not made up for: one gap, one check, and the beat of befor
   const { plannedAt } = await watchOf(watchId);
   expect((plannedAt.getTime() - missed.getTime()) % 30_000).toBe(0);
 }, 40_000);
+
+it('a worker that stands still in the middle of a check leaves a gap for what was due meanwhile', async () => {
+  const address = await serve('21', (_request, response) => { response.end('Welcome'); });
+  const watchId = await add(address, { intervalSeconds: 30 });
+  await startFetcher(['21']);
+  await CheckService.keepDays();
+  // Taken two and a half minutes ago, and its answer is read only now.
+  const began = new Date(Date.now() - 150_000);
+  await (await systemRepository(Watch)).update({ watchId }, { nextCheckAt: began, plannedAt: began });
+  const keeper = new WatchKeeper(new AbortController().signal);
+  await keeper.round(began);
+  await keeper.settled();
+  const due = new Date(began.getTime() + 30_000);
+  const [made, missed, ...more] = await checksOf(watchId);
+  expect([made, missed]).toMatchObject([{ checkResult: 'OK', plannedAt: began }, { checkResult: 'NOT_MEASURED', reason: 'WATCHER_AWAY', plannedAt: due }]);
+  expect(more).toEqual([]);
+  const spans = async () => (await (await systemRepository(WatchSpan)).find({ where: { watchId }, order: { since: 'ASC' } })).map(({ kind, since }) => [kind, since]);
+  expect(await spans()).toEqual([['UP', began], ['UNKNOWN', due]]);
+  // The next one is in time and ends the gap.
+  const { nextCheckAt } = await watchOf(watchId);
+  expect(nextCheckAt!.getTime()).toBeGreaterThan(Date.now() - 1_000);
+  await keeper.round(nextCheckAt!);
+  await keeper.settled();
+  expect((await spans()).at(-1)).toEqual(['UP', nextCheckAt]);
+  expect((await checksOf(watchId)).length).toBe(3);
+});
 
 it('without the fetcher nothing is said about the site', async () => {
   const watchId = await add('https://example.com');

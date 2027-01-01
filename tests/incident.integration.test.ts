@@ -78,6 +78,8 @@ it('the mail server is away: the message arrives another way, and the failure is
   const { channelId } = await addChannel();
   const { secret } = await addChannel({ name: 'Hook', channelKind: 'WEBHOOK', to: '', url: `${hook}/in`, position: 2, tags: ['only-others'] });
   await startFetcher(['22']);
+  // What can wait is not for others, also when nobody else is left.
+  await (await systemDataSource()).transaction(async (manager) => ChannelService.queue(manager, await manager.findBy(Channel, { channelId }), { kind: 'MORNING', subject: 'Good morning', text: 'x', data: {} }, null, new Date()));
   await startWorker();
   await (await systemRepository(Watch)).update({ watchId }, { isPaused: true });
   const watch = await watchOf(watchId);
@@ -88,7 +90,7 @@ it('the mail server is away: the message arrives another way, and the failure is
   expect(JSON.parse(body)).toMatchObject({ event: 'down', text: expect.stringContaining('because "Mail" does not work') });
   expect(body).not.toMatch(/a\.example|TIMEOUT|site 0/);
   expect(headers['x-watcher-signature']).toBe(`sha256=${createHmac('sha256', secret!).update(`${String(headers['x-watcher-timestamp'])}.${body}`).digest('hex')}`);
-  await expect.poll(async () => (await deliveries()).map(({ deliveryStatus, isFallback }) => [deliveryStatus, isFallback])).toEqual([['FAILED', false], ['SENT', true]]);
+  await expect.poll(async () => (await deliveries()).filter(({ deliveryKind }) => deliveryKind === 'DOWN').map(({ deliveryStatus, isFallback }) => [deliveryStatus, isFallback])).toEqual([['FAILED', false], ['SENT', true]]);
   expect((await (await systemRepository(Channel)).findOneByOrFail({ channelId })).lastError).toContain('ECONNREFUSED');
 }, 90_000);
 

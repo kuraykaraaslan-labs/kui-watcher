@@ -4,7 +4,7 @@ import { serverEnv } from '@/libs/env.server';
 import { logger } from '@/libs/logger';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { takes } from './channel.orders';
-import { nextAt, sitesIn, together, TOGETHER, WINDOW_MS } from './channel.slowdown';
+import { isSerious, nextAt, sitesIn, together, TOGETHER, WINDOW_MS } from './channel.slowdown';
 import { sendTo } from './channel.send';
 import ChannelService, { targetOf } from './channel.service';
 import { Channel } from './entities/Channel';
@@ -107,12 +107,12 @@ export class DeliveryKeeper {
       await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`message:${messageId}`]);
       const has = (await manager.findBy(Delivery, { messageId })).map(({ channelId }) => channelId);
       const others = (await manager.find(Channel, { where: { isActive: true, channelId: Not(In(has)) }, order: { position: 'ASC', name: 'ASC' } })).filter(({ channelKind }) => takes(channelKind, message.kind));
-      // One with tags is for somebody who may not hear of everything. Of what it is not for it only says that there is something, and only if nobody else is left.
+      // One with tags is for somebody who may not hear of everything. Of what it is not for it only says that there is something, and only if it is serious and nobody else is left.
       const watchIds = incidentId ? (await manager.findBy(IncidentWatch, { incidentId })).flatMap(({ watchId }) => watchId ?? []) : [];
       const meant = new Set((await ChannelService.forWatches(manager, watchIds)).map(({ channel }) => channel.channelId));
       const rest = others.filter(({ channelId, tags }) => tags.length === 0 || meant.has(channelId));
       const after = (channels: Channel[]): Channel | undefined => channels.find(({ position }) => position >= failed.position) ?? channels[0];
-      const next = after(rest) ?? after(others);
+      const next = after(rest) ?? (isSerious(message) ? after(others) : undefined);
       if (!next) return false;
       if (!rest.includes(next)) {
         const { PANEL_URL } = serverEnv();

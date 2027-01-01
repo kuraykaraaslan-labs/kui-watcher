@@ -91,7 +91,7 @@ kui-deployer. No Redis: a few hundred watches are a small table with an index, a
 - **Uptime** is time in state, not the share of good checks: `up / (up + down)`. Time not measured and planned
   maintenance are left out, and shown.
 - **Who is told:** channels in an order, each with its tags, quiet hours and reminders. One that fails three times hands over to the
-  next one. If only one is left that is not meant for these sites, it says that there is a message in the panel, and not which. All of them but e-mail go through the fetcher.
+  next one. If only one is left that is not meant for these sites, it says of something serious that there is a message in the panel, and not which. All of them but e-mail go through the fetcher.
 - **One cause, one message.** Watches can depend on another one (all sites of a server on that server). If five fail
   together, one message names five.
 - **During a deployment** nobody is told. kui-deployer says what it is deploying; if the site stays down, the message names the deployment.

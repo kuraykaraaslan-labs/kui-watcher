@@ -152,6 +152,9 @@ export class WatchKeeper {
     const now = new Date();
     const isPage = isPublished(watch.watchKind);
     const regular = look?.nextAt ?? nextRegular(watch, watchId, watch.plannedAt, now);
+    // The computer slept or stood still in the middle of this check, so the ones that were due after it are missing too.
+    const due = look?.nextAt ? now : nextRegular(watch, watchId, watch.plannedAt, startedAt);
+    const missedAt = now.getTime() - due.getTime() > LATE_MS ? due : null;
     const standing = { state: watch.watchState, streak: watch.streak };
     const [isSure, begin] = look && 'isSure' in look ? [look.isSure, look.since ?? startedAt] : [null, startedAt];
     const advanced = verdict && (isSure === null ? advance(standing, verdict.result, againOf(watch.watchKind)) : advanceHost(standing, verdict.result, isSure));
@@ -194,6 +197,10 @@ export class WatchKeeper {
       else if (next.state === 'DOWN') await HistoryService.note(manager, watchId, 'DOWN', watch.watchState === 'SUSPECT' ? watch.stateSince : begin, isChanged ? await HistoryService.plannedUntil(manager, watch, now) : null);
       // While a failure is being looked at, it stays what it was.
       else if (next.state !== 'SUSPECT') await HistoryService.note(manager, watchId, 'UP', startedAt);
+      if (missedAt) {
+        await HistoryService.noteGap(manager, watchId, missedAt);
+        await manager.insert(Check, { watchId, startedAt: now, plannedAt: missedAt, checkId: randomUUID(), checkResult: 'NOT_MEASURED', reason: 'WATCHER_AWAY', detail: WATCHER_AWAY_DETAIL });
+      }
       const base = { watchId, startedAt, plannedAt };
       if (startedAt.getTime() - plannedAt.getTime() > LATE_MS && whyNot.reason !== 'WATCHER_AWAY') {
         await manager.insert(Check, { ...base, startedAt: new Date(startedAt.getTime() - 1), checkId: randomUUID(), checkResult: 'NOT_MEASURED', reason: 'WATCHER_AWAY', detail: WATCHER_AWAY_DETAIL });
