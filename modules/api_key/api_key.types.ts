@@ -25,6 +25,7 @@ export const TARGET = /^\/api\/(sites|watches|pages|sources|facts)\/([0-9a-f]{8}
 
 export type Refusal = 'NOT_FOR_KEYS' | 'ONLY_READS' | null;
 export function refusalFor(scope: ApiKeyScope, method: string, path: string): Refusal {
-  if (!FOR_KEYS.test(path) || SECRET.test(path)) return 'NOT_FOR_KEYS';
+  // Written in another way, an address could mean something else here than for the route.
+  if (path.includes('%') || !FOR_KEYS.test(path) || SECRET.test(path)) return 'NOT_FOR_KEYS';
   return scope === 'WRITE' || ['GET', 'HEAD'].includes(method) ? null : 'ONLY_READS';
 }

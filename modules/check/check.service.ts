@@ -19,7 +19,8 @@ export default class CheckService {
   /** One partition per day (UTC). Those that are too old are dropped, which is quicker than deleting two million rows. */
   static async keepDays(now = new Date()): Promise<void> {
     const source = await systemDataSource();
-    for (let ahead = 0; ahead <= DAYS_AHEAD; ahead++) {
+    // Yesterday too: a new database may get, just after midnight, a check that began before it.
+    for (let ahead = -1; ahead <= DAYS_AHEAD; ahead++) {
       const [from, to] = [ahead, ahead + 1].map((days) => new Date(now.getTime() + days * DAY_MS).toISOString().slice(0, 10)) as [string, string];
       // Names and dates are made here from a date, so there is nothing foreign in this text.
       await source.query(`CREATE TABLE IF NOT EXISTS "${nameOf(from)}" PARTITION OF "check" FOR VALUES FROM ('${from} 00:00:00+00') TO ('${to} 00:00:00+00')`);
