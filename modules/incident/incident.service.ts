@@ -1,6 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { In, IsNull, type EntityManager } from 'typeorm';
+import { In, IsNull, MoreThanOrEqual, Not, type EntityManager } from 'typeorm';
 import { AppError } from '@/libs/app-error';
 import { serverEnv } from '@/libs/env.server';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
@@ -31,6 +31,8 @@ const MOST_HOLD_MS = 12_000;
 const MOST_HOLD_SAME_SERVER_MS = 30_000;
 /** So long for the word of kui-deployer whether the site is being deployed. */
 const MOST_ASKING_MS = 15_000;
+/** A server that starts again answers now and then before it is well. What falls again so soon after it came back belongs to the same incident. */
+const RELAPSE_MS = 30 * 60_000;
 const LOCK = 7_340_312;
 /** Dependencies can form a chain; a ring is refused when it is entered. */
 const MOST_PARENTS = 10;
@@ -45,7 +47,7 @@ export default class IncidentService {
     await this.lock(manager);
     const { watchId, siteId, name, url } = watch;
     const site = await manager.findOneByOrFail(Site, { siteId });
-    const incidentId = (await this.ofParent(manager, watch)) ?? (await this.ofServer(manager, watch, site.hostId, since, reason)) ?? (await this.collecting(manager, site.tags, since, now));
+    const incidentId = (await this.ofItself(manager, watchId, reason, now)) ?? (await this.ofParent(manager, watch)) ?? (await this.ofServer(manager, watch, site.hostId, since, reason)) ?? (await this.collecting(manager, site.tags, since, now));
     await manager.insert(IncidentWatch, { incidentWatchId: randomUUID(), incidentId, watchId, siteName: site.name, watchName: name, url, downSince: since, reason, detail });
   }
 
@@ -98,7 +100,7 @@ export default class IncidentService {
     const watchIds = incident.watches.flatMap(({ watchId }) => watchId ?? []);
     return {
       ...IncidentDetailsSchema.parse({ ...incident, deliveries: deliveries.map((delivery) => ({ ...delivery, channelName: delivery.channel.name })) }),
-      help: await this.help(manager, watchIds, !isKey), before: isKey ? [] : await TimelineService.around(manager, { incidentId, openedAt: incident.openedAt, watchIds, project: incident.deployment?.project ?? null }),
+      help: await this.help(manager, watchIds, !isKey), sameServer: isKey ? null : await this.sameServer(manager, watchIds), before: isKey ? [] : await TimelineService.around(manager, { incidentId, openedAt: incident.openedAt, watchIds, project: incident.deployment?.project ?? null }),
     };
   }
 
@@ -116,6 +118,13 @@ export default class IncidentService {
   /** One at a time, so that two watches that fail in the same moment do not open two incidents. */
   private static async lock(manager: EntityManager): Promise<void> {
     await manager.query('SELECT pg_advisory_xact_lock($1)', [LOCK]);
+  }
+
+  /** The open incident that this watch has just left. Nobody was told yet that it was up, so nobody need hear that it is down again. Another trouble of a server that is there is something new. */
+  private static async ofItself(manager: EntityManager, watchId: string, reason: CheckReason | null, now: Date): Promise<string | null> {
+    if (reason && TROUBLES.has(reason)) return null;
+    const left = await manager.findOne(IncidentWatch, { where: { watchId, upSince: MoreThanOrEqual(new Date(now.getTime() - RELAPSE_MS)), incident: { closedAt: IsNull() } }, order: { upSince: 'DESC' } });
+    return left && !(left.reason && TROUBLES.has(left.reason)) ? left.incidentId : null;
   }
 
   /** The open incident of what this watch depends on: it says enough. */
@@ -211,6 +220,15 @@ export default class IncidentService {
     for (const { channel } of due) await ChannelService.queue(manager, [channel], message ??= IncidentMessages.reminder(await this.withSteps(manager, incident), now), incident.incidentId, now);
   }
 
+  /** If several things failed and all of them have one address, the cause is probably there and not in each of them. */
+  private static async sameServer(manager: EntityManager, watchIds: string[]): Promise<IncidentDetails['sameServer']> {
+    const ids = [...new Set(watchIds)];
+    const addresses = new Set((await manager.find(Watch, { where: { watchId: In(ids) }, select: { watchId: true, serverAddress: true } })).map(({ serverAddress }) => serverAddress));
+    const [address] = addresses;
+    if (ids.length < 2 || addresses.size !== 1 || !address) return null;
+    return { address, failed: ids.length, others: await manager.countBy(Watch, { serverAddress: address, watchId: Not(In(ids)) }) };
+  }
+
   /** What was written beside the sites and servers of these watches. */
   private static async help(manager: EntityManager, watchIds: string[], withServers = true): Promise<{ name: string; steps: string; notes: string }[]> {
     const watches = await manager.find(Watch, { where: { watchId: In(watchIds) }, relations: { site: true, server: true }, order: { site: { name: 'ASC' } } });
@@ -225,7 +243,9 @@ export default class IncidentService {
   }
 
   private static about(incident: Incident) {
-    const watches = [...incident.watches].sort((a, b) => a.siteName.localeCompare(b.siteName));
+    // One that fell twice is named once, as it was the last time.
+    const latest = new Map([...incident.watches].sort((a, b) => a.downSince.getTime() - b.downSince.getTime()).map((one) => [one.watchId ?? one.incidentWatchId, one]));
+    const watches = [...latest.values()].sort((a, b) => a.siteName.localeCompare(b.siteName));
     return { ...incident, watches, steps: [], link: linkOf(`/incidents/${incident.incidentId}`), timeZone: serverEnv().TIME_ZONE };
   }
 }

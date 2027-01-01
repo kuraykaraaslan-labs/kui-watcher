@@ -44,7 +44,7 @@ export function IncidentDetail({ incidentId }: { incidentId: string }) {
   const { data: incident, error, reload } = useApi<IncidentDetailsRow>(`/incidents/${encodeURIComponent(incidentId)}`, REFRESH_MS);
   const [failure, setFailure] = useState<string | null>(null);
   if (!incident) return <LoadState error={error} />;
-  const { watches, help, before, deliveries, deployment, closedAt, acknowledgedAt, acknowledgedBy, announcedAt, plannedUntil } = incident;
+  const { watches, help, before, sameServer, deliveries, deployment, closedAt, acknowledgedAt, acknowledgedBy, announcedAt, plannedUntil } = incident;
   const acknowledge = (isAcknowledged: boolean): void => {
     setFailure(null);
     axiosInstance.patch(`/incidents/${incidentId}`, { isAcknowledged }).then(reload, (problem: unknown) => setFailure(errorMessage(problem)));
@@ -55,6 +55,7 @@ export function IncidentDetail({ incidentId }: { incidentId: string }) {
       {failure && <AlertBanner variant="error" message={failure} />}
       {!closedAt && !announcedAt && plannedUntil && <AlertBanner variant="info" message={`Planned maintenance is going on. Nobody is told before ${new Date(plannedUntil).toLocaleString('en-GB')}.`} />}
       {deployment && <AlertBanner variant="info" title={deployment.finishedAt ? 'Just before' : 'Being deployed'} message={`${deploymentName(deployment)}. ${!closedAt && !announcedAt ? 'Nobody is told while it is being deployed.' : ''}`.trim()} />}
+      {sameServer && <AlertBanner variant="info" title="All on one server" message={`All ${sameServer.failed} that failed have the same address, ${sameServer.address}. ${sameServer.others === 0 ? 'Nothing else is watched there, so look at the server first.' : `${sameServer.others} more watched there did not fail.`}`} />}
       {announcedAt && deliveries.length === 0 && <AlertBanner variant="warning" title="Nobody was told" message="No channel is meant for these sites. Add one under Settings." />}
       {!closedAt && (
         <div className="flex flex-wrap items-center gap-3">

@@ -21,8 +21,8 @@ export const SafeIncidentSchema = z.object({
 });
 export type SafeIncident = z.infer<typeof SafeIncidentSchema>;
 export const IncidentDetailsSchema = SafeIncidentSchema.extend({ deliveries: SafeDeliverySchema.array() });
-/** `help`: what the owner wrote beside the sites and servers. `before`: what happened in the minutes before it. */
-type Around = { help: { name: string; steps: string; notes: string }[]; before: AroundRow[] };
+/** `help`: what the owner wrote beside the sites and servers. `before`: what happened in the minutes before it. `sameServer`: the one address of everything that failed; `others` is what else is watched there. */
+type Around = { sameServer: { address: string; failed: number; others: number } | null; help: { name: string; steps: string; notes: string }[]; before: AroundRow[] };
 export type IncidentDetails = z.infer<typeof IncidentDetailsSchema> & Around;
 
 type AsText<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] extends Date | null ? string | null : T[K] };

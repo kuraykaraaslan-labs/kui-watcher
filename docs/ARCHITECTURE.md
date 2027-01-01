@@ -23,7 +23,7 @@ other people's sites, crawling whole sites.
 | **Site** | A name and an address, with tags. Groups watches that belong together |
 | **Watch** | One question about a site, with its own interval, limits and recipients. A site can have several: "is it up" every minute and "did the price list change" every six hours |
 | **Check** | One run of a watch, with its result and duration |
-| **Incident** | From the confirmed failure to the confirmed recovery |
+| **Incident** | From the confirmed failure to the confirmed recovery. What falls again within 30 minutes, while others of it are still down, belongs to the same one |
 | **Snapshot** | What a page said at one time, after cleaning. Stored only when it differs from the one before |
 | **Change** | The difference between two snapshots |
 | **Host** | A server of the owner. Sites, services, certificates and backups can belong to it |

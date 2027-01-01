@@ -27,4 +27,10 @@
 - **Wall screen:** names and states, no addresses and no reasons. It says so when it has had no answer for a minute. The browser must be signed in; for a screen that must not be, there are the status pages.
 - **Morning mail:** at eight, to mail channels with summaries, only if something is down or something new came since yesterday at eight.
 
-**Checked with** `tests/control.integration.test.ts`, `modules/map/map.build.test.ts`, `modules/contract/contract.dates.test.ts` and a walk through all pages, light, dark and on a phone. A test machine with 17 services was complete on the map about a minute after its agent was installed. The three real outages are still to come.
+**Checked with** `tests/control.integration.test.ts`, `modules/map/map.build.test.ts`, `modules/contract/contract.dates.test.ts` and a walk through all pages, light, dark and on a phone. A test machine with 17 services was complete on the map about a minute after its agent was installed. One of the three real outages has been, two are still to come.
+
+**Real outages**
+1. **1 January 2027, a whole server away for 17 hours and 25 minutes, 12 sites.** One incident for all 12, which failed within 21 seconds of each other. The page said "There is no way to the server" at each of them: the server could not be reached, and it was not the sites. Why it was away the page could not say, because no agent runs there.
+   - **Wrong:** for the last ten minutes the server answered only now and then, after 6 to 20 seconds. Five sites came back and fell again, and that made three more incidents while the first one was still open. Now what falls again within 30 minutes goes back into its incident, as long as that one is open.
+   - **Missing:** that all 12 have one address had to be looked up at each watch. Now the page of the incident says it, and whether anything else is watched there.
+   - An update of kui-deployer on that server right after it was back made no false alert.

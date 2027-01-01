@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { In } from 'typeorm';
 import { expect, it } from 'vitest';
 import { systemDataSource, systemRepository } from '@/libs/typeorm';
 import { ChannelDTO, type ChannelForm } from '@/modules/channel/channel.dto';
@@ -164,6 +165,33 @@ it('what depends on something that is down says nothing of its own', async () =>
   await up(site, 8);
   expect(await kinds()).toEqual(['DOWN', 'UP']);
   await expect(WatchService.change(server, WatchSettingsDTO.parse({ name: 'Up', url: 'https://server.example', dependsOnId: site }), userId)).rejects.toMatchObject({ statusCode: 400 });
+});
+
+it('a server that comes back with stumbles stays one incident, with one message at each end', async () => {
+  const { minutes, down, up } = await story();
+  await addChannel();
+  const ids = [await add('https://a.example'), await add('https://b.example'), await add('https://c.example')];
+  await (await systemRepository(Watch)).update({ watchId: In(ids) }, { serverAddress: '192.0.2.1' });
+  const [a, b, c] = ids as [string, string, string];
+  for (const id of ids) await down(id, 0);
+  await IncidentService.round(minutes(1));
+  // It answers now and then before it is well.
+  await up(a, 600); await down(a, 601); await up(b, 602); await down(b, 607); await up(a, 609);
+  await IncidentService.round(minutes(609));
+  await up(c, 610); await up(b, 611);
+  expect(await kinds()).toEqual(['DOWN', 'UP']);
+  const [incident, ...more] = await incidents();
+  expect([more.length, incident!.closedAt, incident!.watches.length]).toEqual([0, minutes(611), 5]);
+  const last = (await deliveries()).at(-1)!;
+  expect(last.subject).toMatch(/^3 sites are up again/);
+  expect(last.text.match(/https:\/\/a\.example/g)).toHaveLength(1);
+  expect((await IncidentService.get(incident!.incidentId)).sameServer).toEqual({ address: '192.0.2.1', failed: 3, others: 0 });
+  expect((await IncidentService.get(incident!.incidentId, true)).sameServer).toBeNull();
+  // After the end, or long after it came back, it is something new.
+  await down(a, 612); await down(b, 612);
+  await IncidentService.round(minutes(613));
+  await up(a, 614); await down(a, 660);
+  expect((await incidents()).map(({ watches }) => watches.length).sort()).toEqual([1, 2, 5]);
 });
 
 it('planned maintenance is quiet; what is still down afterwards is told', async () => {
